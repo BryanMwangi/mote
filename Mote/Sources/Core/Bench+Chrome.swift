@@ -106,7 +106,7 @@ extension Bench {
         ]
         out["windows"] = NSApp.windows.map { window -> [String: Any] in
             [
-                "kind": "\(type(of: window))", "title": window.title, "visible": window.isVisible, "level": window.level.rawValue,
+                "kind": "\(type(of: window))", "title": window.title, "visible": window.isVisible, "mini": window.isMiniaturized, "level": window.level.rawValue,
                 "frame": [Int(window.frame.minX), Int(window.frame.minY), Int(window.frame.width), Int(window.frame.height)],
                 "number": window.windowNumber,
             ]
@@ -187,6 +187,8 @@ extension Bench {
         // A notice as it would show (test runs): an update's, or a plain line.
         // Memory short, as a warning from the system would say (test runs).
         if Storage.testing, request.string("relieve") != nil { Browser.relieve() }
+        // The window in front minimised to the Dock, as its yellow button does (test runs).
+        if Storage.testing, request.string("minimise") != nil { (Browser.front?.window ?? AppDelegate.window)?.miniaturize(nil) }
         // A link as another app hands it to Mote (test runs).
         if Storage.testing, let link = request.string("inbox").flatMap(URL.init(string:)) { LinkInbox.take(link) }
         // Replies' steps, and their files, opened or folded as a click does (test runs).

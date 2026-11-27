@@ -67,6 +67,7 @@ final class WindowPlace: NSObject {
     static func forget(_ id: UUID) {
         Storage.settings.removeObject(forKey: "window.\(id.uuidString)")
         Storage.settings.removeObject(forKey: "window.\(id.uuidString).full")
+        Storage.settings.removeObject(forKey: "window.\(id.uuidString).mini")
     }
 
     private init(key: String, window: NSWindow) {
@@ -79,6 +80,8 @@ final class WindowPlace: NSObject {
         }
         center.addObserver(self, selector: #selector(fullChanged), name: NSWindow.didEnterFullScreenNotification, object: window)
         center.addObserver(self, selector: #selector(fullChanged), name: NSWindow.didExitFullScreenNotification, object: window)
+        center.addObserver(self, selector: #selector(miniChanged), name: NSWindow.didMiniaturizeNotification, object: window)
+        center.addObserver(self, selector: #selector(miniChanged), name: NSWindow.didDeminiaturizeNotification, object: window)
         center.addObserver(self, selector: #selector(closing), name: NSWindow.willCloseNotification, object: window)
     }
 
@@ -90,11 +93,14 @@ final class WindowPlace: NSObject {
             let frame = FloatGeometry.remembered(NSRectFromString(saved), on: NSScreen.screens.map(\.visibleFrame))
         else { return moved() }
         let wasFull = Storage.settings.bool(forKey: "\(key).full")
+        let wasMini = Storage.settings.bool(forKey: "\(key).mini")
         window.setFrame(frame, display: true)
         // SwiftUI may size it once more as it shows; put it back once more.
         DispatchQueue.main.async {
             if window.frame != frame { window.setFrame(frame, display: true) }
             if wasFull, !window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
+            // Minimised when Mote quit: back in the Dock, once it has shown.
+            else if wasMini, !window.isMiniaturized { window.miniaturize(nil) }
         }
     }
 
@@ -106,6 +112,10 @@ final class WindowPlace: NSObject {
 
     @objc private func fullChanged(_ note: Notification) {
         Storage.settings.set(full, forKey: "\(key).full")
+    }
+
+    @objc private func miniChanged(_ note: Notification) {
+        Storage.settings.set(window?.isMiniaturized == true, forKey: "\(key).mini")
     }
 
     @objc private func closing() {
