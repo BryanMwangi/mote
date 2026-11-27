@@ -4,45 +4,52 @@ import SwiftUI
 
 @main
 struct MoteApp: App {
-    @StateObject private var browser = Browser()
     /// Links from other apps and reopening from the Dock.
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var links
 
-    var body: some Scene {
-        Window("Mote", id: "browser") {
-            ContentView(browser: browser).frame(minWidth: 640, minHeight: 420)
-        }
-        .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1180, height: 780)
-        // No "Mote" item of its own in the Window menu: every window is listed
-        // there by its tab in front (Browser.followTitle), and the Dock brings
-        // the main one back.
-        .commandsRemoved()
-        .commands { MenuBar(main: browser, visits: browser.history, prefs: browser.prefs, profiles: .shared) }
+    init() {
+        // The first window's browser, with the app, as the windows open at the last quit come back.
+        MainActor.assumeIsolated { Windows.shared.prepareLaunch() }
+    }
 
-        // Windows opened since the main one (⌘N, a link), each with its own
-        // browser (Windows.swift). They come back at launch through the
-        // session, not macOS.
+    var body: some Scene {
+        // Every window alike, each with its own browser (Windows.swift). They
+        // come back at launch through the session, not macOS.
         WindowGroup(id: "window", for: UUID.self) { $id in
-            if let id, let browser = Windows.shared.browser(for: id) {
-                ContentView(browser: browser).frame(minWidth: 640, minHeight: 420)
-                    // Not macOS's to bring back: after a crash it did, before
-                    // the session could, and opening the window for its id
-                    // then found the one being closed, and lost it.
-                    .background(WindowSetup { $0.isRestorable = false })
-            } else {
-                // One macOS brought back from a past launch, with no browser behind it.
-                WindowSetup { $0.close() }
-            }
+            BrowserWindow(id: $id)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 780)
+        .commands {
+            MenuBar(visits: AppState.shared.history, prefs: AppState.shared.prefs, profiles: .shared)
+        }
     }
 }
 
-/// The menu bar, for the window in front, or the main one.
+/// A window's content: its browser, or, for SwiftUI's own window without an
+/// id (the first at launch, or one for a link with none open), the launch
+/// window's or a new one's.
+private struct BrowserWindow: View {
+    @Binding var id: UUID?
+
+    var body: some View {
+        if let id, let browser = Windows.shared.browser(for: id) {
+            ContentView(browser: browser).frame(minWidth: 640, minHeight: 420)
+                // Not macOS's to bring back: after a crash it did, before
+                // the session could, and opening the window for its id
+                // then found the one being closed, and lost it.
+                .background(WindowSetup { $0.isRestorable = false })
+        } else if id == nil {
+            Color.clear.onAppear { id = Windows.shared.take() }
+        } else {
+            // One macOS brought back from a past launch, with no browser behind it.
+            WindowSetup { $0.close() }
+        }
+    }
+}
+
+/// The menu bar, for the window in front; with none open, the last there was.
 private struct MenuBar: Commands {
-    @ObservedObject var main: Browser
     @FocusedObject private var focused: Browser?
     /// For Recently Visited; the browser doesn't pass on its changes.
     @ObservedObject var visits: History
@@ -51,7 +58,18 @@ private struct MenuBar: Commands {
     /// For Open Profile's avatars.
     @ObservedObject var profiles: Profiles
 
-    private var browser: Browser { focused ?? main }
+    /// There's always one: the launch window's is made with the app.
+    private var browser: Browser { focused ?? Windows.shared.front! }
+
+    /// A command that opens something: in the window in front, or, with none
+    /// open, in a new window.
+    private func shown(_ run: @escaping (Browser) -> Void) -> () -> Void {
+        {
+            if let front = Windows.shared.inFront, front.window?.isVisible == true { return run(front) }
+            let fresh = Windows.shared.open(space: browser.spaceID)
+            DispatchQueue.main.async { run(fresh) }
+        }
+    }
 
     private var blank: Bool { browser.active?.isBlank ?? true }
 
@@ -68,16 +86,16 @@ private struct MenuBar: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Tab", action: browser.newTab).keyboardShortcut(keys(.newTab))
+            Button("New Tab", action: shown { $0.newTab() }).keyboardShortcut(keys(.newTab))
             Button("New Window") { Windows.shared.open(space: browser.spaceID) }.keyboardShortcut(keys(.newWindow))
             Button("New Private Window") { Windows.shared.open(private: true) }.keyboardShortcut(keys(.newPrivateWindow))
-            Button("New Private Tab", action: browser.newShyTab).keyboardShortcut(keys(.newPrivateTab))
-            Button("Reopen Closed Tab") { browser.reopen() }.keyboardShortcut(keys(.reopenTab)).disabled(
+            Button("New Private Tab", action: shown { $0.newShyTab() }).keyboardShortcut(keys(.newPrivateTab))
+            Button("Reopen Closed Tab", action: shown { $0.reopen() }).keyboardShortcut(keys(.reopenTab)).disabled(
                 browser.ghosts.isEmpty)
             Button("Reopen Closed Window") { Windows.shared.reopenClosed() }.disabled(!Windows.shared.canReopen)
             Divider()
-            Button("Open Address…", action: browser.edit).keyboardShortcut(keys(.editAddress))
-            Button("Open File…", action: browser.openFile).keyboardShortcut(keys(.openFile))
+            Button("Open Address…", action: shown { $0.edit() }).keyboardShortcut(keys(.editAddress))
+            Button("Open File…", action: shown { $0.openFile() }).keyboardShortcut(keys(.openFile))
             Divider()
             Button("Close Tab") { if let tab = browser.active { browser.close(tab) } }.keyboardShortcut(keys(.closeTab))
         }
@@ -112,7 +130,7 @@ private struct MenuBar: Commands {
             CommandMenu("Tabs") { tabs }
             CommandMenu("Bookmarks") {
                 Button("Add This Page", action: browser.bookmarkCurrent).keyboardShortcut(keys(.bookmark)).disabled(blank)
-                Button("Show Bookmarks…") { browser.bookmarking = true }
+                Button("Show Bookmarks…", action: shown { $0.bookmarking = true })
                 Toggle(
                     "Show Bookmarks Bar",
                     isOn: Binding(
@@ -139,9 +157,9 @@ private struct MenuBar: Commands {
             }
         }
         CommandGroup(after: .appSettings) {
-            Button("Settings…") { browser.tuning = true }.keyboardShortcut(keys(.settings))
-            Button("Welcome…") { browser.welcoming = true }
-            Button("Passwords…") { browser.logins.managing = true }.keyboardShortcut(keys(.passwords))
+            Button("Settings…", action: shown { $0.tuning = true }).keyboardShortcut(keys(.settings))
+            Button("Welcome…", action: shown { $0.welcoming = true })
+            Button("Passwords…", action: shown { $0.logins.managing = true }).keyboardShortcut(keys(.passwords))
             // Another profile: a tab in it, or its own Mote (see Profiles). Only once there is one.
             if !profiles.list.isEmpty {
                 Menu("Open Profile") {
@@ -222,7 +240,7 @@ private struct MenuBar: Commands {
         Divider()
         Button("Next Tab") { browser.step(1) }.keyboardShortcut(keys(.nextTab))
         Button("Previous Tab") { browser.step(-1) }.keyboardShortcut(keys(.previousTab))
-        Button("Search Tabs…", action: browser.summon).keyboardShortcut(keys(.switcher))
+        Button("Search Tabs…", action: shown { $0.summon() }).keyboardShortcut(keys(.switcher))
         Divider()
         if let tab = browser.active { TabHoldItems(browser: browser, tab: tab) }
         Button("Rename Tab") { if let tab = browser.active { browser.beginTabRename(tab) } }.disabled(browser.active == nil)
@@ -232,7 +250,7 @@ private struct MenuBar: Commands {
         Button("Copy Address", action: browser.copyAddress).keyboardShortcut(keys(.copyAddress)).disabled(blank)
         Button("Copy as Markdown Link", action: browser.copyMarkdownLink).disabled(blank)
         Button("Copy Links as Markdown", action: browser.copyLinks).keyboardShortcut(keys(.copyLinks))
-        Button("Paste and Go", action: browser.pasteAndGo).keyboardShortcut(keys(.pasteAndGo))
+        Button("Paste and Go", action: shown { $0.pasteAndGo() }).keyboardShortcut(keys(.pasteAndGo))
         Divider()
         Button("Close Other Tabs") { if let tab = browser.active { browser.closeOthers(but: tab) } }.disabled(browser.tabs.count < 2)
         Button("Close Unpinned Tabs", action: browser.closeUnpinned).keyboardShortcut(keys(.closeUnpinned))
@@ -244,7 +262,7 @@ private struct MenuBar: Commands {
     private var history: some View {
         Section("Recently Visited") {
             ForEach(browser.recentlyVisited) { place in
-                Button(place.title.isEmpty ? place.key : place.title) { browser.open(place.url, foreground: true) }
+                Button(place.title.isEmpty ? place.key : place.title, action: shown { $0.open(place.url, foreground: true) })
             }
         }
         if !browser.ghosts.isEmpty {
@@ -255,9 +273,9 @@ private struct MenuBar: Commands {
             }
         }
         Divider()
-        Button("Show History…") { browser.recalling = true }.keyboardShortcut(keys(.history))
-        Button("Library…", action: browser.toggleLibrary).keyboardShortcut(keys(.library))
-        Button("Downloads…") { browser.showingDownloads = true }.keyboardShortcut(keys(.downloads))
+        Button("Show History…", action: shown { $0.recalling = true }).keyboardShortcut(keys(.history))
+        Button("Library…", action: shown { $0.toggleLibrary() }).keyboardShortcut(keys(.library))
+        Button("Downloads…", action: shown { $0.showingDownloads = true }).keyboardShortcut(keys(.downloads))
         Divider()
         Button("Clear History…") {
             guard Dialogs.confirm("Clear all history?", "Every page you've been to is forgotten, on this Mac.", button: "Clear History") else { return }

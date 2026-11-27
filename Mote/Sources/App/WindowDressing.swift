@@ -27,8 +27,7 @@ enum WindowDressing {
 
     /// `main`: the main window, the one the Dock and links bring back.
     /// `id`: a window opened since, which keeps its own place by it.
-    static func dress(_ window: NSWindow, main: Bool = true, id: UUID? = nil) {
-        if main { AppDelegate.window = window }
+    static func dress(_ window: NSWindow, id: UUID? = nil) {
         PageKeySink.end(window)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden

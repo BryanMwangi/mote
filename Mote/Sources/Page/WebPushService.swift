@@ -296,7 +296,7 @@ final class WebPushService {
         let origin = URL(string: "https://\(host)/")!
         let target = link.flatMap { URL(string: $0, relativeTo: origin)?.absoluteURL }.flatMap { $0.host() == host ? $0 : nil } ?? origin
         // Not over the site itself, in front.
-        if NSApp.isActive, Windows.shared.main?.active?.address?.host() == host { return note("\(host): not shown, the site is in front") }
+        if NSApp.isActive, Windows.shared.front?.active?.address?.host() == host { return note("\(host): not shown, the site is in front") }
         note("\(host): shown")
         Task { await WebNotifications.shared.show(push: title, body: String(body.prefix(1000)), host: host, link: target) }
     }
@@ -313,7 +313,7 @@ final class WebPushService {
             if link.path != "/" || link.query != nil { tab.go(to: link) }
             return
         }
-        guard let main = Windows.shared.main else { return }
+        guard let main = Windows.shared.front else { return }
         main.window?.makeKeyAndOrderFront(nil)
         _ = main.open(link, foreground: true)
     }

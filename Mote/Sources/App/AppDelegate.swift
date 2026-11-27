@@ -3,8 +3,8 @@ import AppKit
 /// The app's delegate: links from other apps (Mote declares http and https
 /// in Info.plist), files, the Dock, and quitting.
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// The browser window, once it exists.
-    static weak var window: NSWindow?
+    /// A browser window: the one in front, else any open.
+    @MainActor static var window: NSWindow? { Windows.shared.inFront?.window ?? Windows.shared.all.lazy.compactMap(\.window).first }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         CrashLog.start()
@@ -42,10 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        MainActor.assumeIsolated {
-            LinkInbox.browser?.flushSession()
-            Windows.shared.flush()
-        }
+        MainActor.assumeIsolated { Windows.shared.flush() }
     }
 
     @objc private func openLink(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
@@ -83,11 +80,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated { Handoff.take(activity) }
     }
 
-    /// A click on the Dock icon brings the window back; a SwiftUI window with a
-    /// hidden title bar doesn't by itself.
+    /// A click on the Dock icon brings a window back (a SwiftUI window with a
+    /// hidden title bar doesn't by itself): one minimised or hidden, else the
+    /// last closed, else a new one.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows visible: Bool) -> Bool {
-        if !visible { NSApp.windows.first { $0.contentView != nil }?.makeKeyAndOrderFront(nil) }
-        return true
+        guard !visible else { return true }
+        MainActor.assumeIsolated {
+            if let window = AppDelegate.window { window.makeKeyAndOrderFront(nil) } else { Windows.shared.reopenOrNew() }
+        }
+        return false
     }
 
     /// Hands links to `browser` from now on, and those that came before it.
@@ -109,30 +110,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// Links from other apps: kept until the browser is ready, then opened.
 @MainActor
 enum LinkInbox {
-    private(set) static weak var browser: Browser?
+    /// The first window has shown: links go to windows from now on.
+    private static var connected = false
     private static var waiting: [URL] = []
     private static var askedForWindow = false
 
     static func take(_ url: URL) {
-        guard let browser else {
+        guard connected else {
             waiting.append(url)
             Task { @MainActor in openWindow() }
             return
         }
-        open(url, in: target ?? browser)
+        if let browser = target { return open(url, in: browser) }
+        // No window open: the small window alone, when links open in one.
+        if let last = Windows.shared.front, last.prefs.littleLinks { return LinkWindow.show(url, for: last) }
+        // Else a new window, with the link in it.
+        let fresh = Windows.shared.open()
+        Task {
+            await windowShown()
+            open(url, in: fresh)
+        }
     }
 
     /// The window a link goes to: the one in front, when it's a browser
-    /// window that isn't private and is open; else the first one's.
+    /// window that isn't private and is open; else any open that isn't private.
     private static var target: Browser? {
-        guard let front = Browser.front, !front.isPrivate, front.window?.isVisible == true else { return nil }
-        return front
+        if let front = Browser.front, !front.isPrivate, front.window?.isVisible == true { return front }
+        return Windows.shared.all.first { !$0.isPrivate && $0.window?.isVisible == true }
     }
 
     /// Links that came before the window: the first into its blank tab, the
     /// rest in background tabs a little apart, so the first frame isn't held up.
     static func connect(_ browser: Browser) {
-        self.browser = browser
+        connected = true
         let early = waiting
         waiting = []
         guard let first = early.first else { return }
@@ -161,15 +171,13 @@ enum LinkInbox {
     }
 
     private static func browserWindow() -> NSWindow? {
-        let found = NSApp.windows.first { $0.contentView != nil && !($0 is NSPanel) && $0.canBecomeMain }
-        if let found { AppDelegate.window = found }
-        return found
+        NSApp.windows.first { $0.contentView != nil && !($0 is NSPanel) && $0.canBecomeMain }
     }
 
     /// A link launched the app: SwiftUI skips its window for such launches and
     /// never saw the Apple Event, so the window is asked of SwiftUI's delegate.
     static func openWindow() {
-        guard browser == nil, AppDelegate.window == nil, !askedForWindow else { return }
+        guard !connected, AppDelegate.window == nil, !askedForWindow else { return }
         askedForWindow = true
         _ = NSApp.delegate?.applicationOpenUntitledFile?(NSApp)
     }

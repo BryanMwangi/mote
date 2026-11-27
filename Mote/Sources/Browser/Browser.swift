@@ -276,10 +276,8 @@ final class Browser: NSObject, ObservableObject {
     weak var window: NSWindow? {
         didSet { titleWindow() }
     }
-    /// A window opened after the main one (⌘N, a link), with its own open
-    /// tabs, saved under its id (see Windows.swift).
-    let extra: Bool
-    let windowID: UUID?
+    /// The window's id: its open tabs are saved under it (see Windows.swift).
+    let windowID: UUID
     /// A private window (⇧⌘N): its tabs share one store that keeps nothing,
     /// and it saves no session and shows no spaces.
     let isPrivate: Bool
@@ -437,12 +435,15 @@ final class Browser: NSObject, ObservableObject {
     /// The main window's browser restores the session and starts what the app
     /// runs once; an `extra` one starts on `space` with its held tabs and a
     /// new tab.
-    init(extra: Bool = false, id: UUID? = nil, space: UUID? = nil, isPrivate: Bool = false) {
-        self.extra = extra || isPrivate
+    init(id: UUID = UUID(), space: UUID? = nil, isPrivate: Bool = false) {
         self.isPrivate = isPrivate
-        windowID = extra || isPrivate ? id ?? UUID() : nil
+        windowID = id
         super.init()
-        if !extra { startApp() }
+        // The app's own, once, with its first window.
+        if !Self.started {
+            Self.started = true
+            startApp()
+        }
 
         field.suggest = { [weak self] typed, switching in self?.suggestions(for: typed, switching: switching) ?? ([], nil) }
         finder.page = { [weak self] in self?.active?.web }
@@ -457,20 +458,17 @@ final class Browser: NSObject, ObservableObject {
         $activeID.dropFirst().sink { [weak self] _ in self?.notePlayingSoon() }.store(in: &bag)
         followTitle()
 
-        if extra {
-            if let space, spaces.contains(where: { $0.id == space }) { spaceID = space }
-            restoreSession()
-        } else {
-            if prefs.usesSpaces, let last = Storage.settings.string(forKey: "space.current").flatMap(UUID.init),
-                spaces.contains(where: { $0.id == last })
-            {
-                spaceID = last
-                Spaces.current = last
-            }
-            restoreSession()
+        // Its space, or the one the last window left in front.
+        if let space, spaces.contains(where: { $0.id == space }) {
+            spaceID = space
+        } else if prefs.usesSpaces, let last = Storage.settings.string(forKey: "space.current").flatMap(UUID.init),
+            spaces.contains(where: { $0.id == last })
+        {
+            spaceID = last
+            Spaces.current = last
         }
+        restoreSession()
         if usesSpaces { preloadSpaces() }
-        if !extra { LiveFeeds.shared.start() }
         follow()
         watchForSleep()
     }
@@ -506,8 +504,12 @@ final class Browser: NSObject, ObservableObject {
         TrafficLights.refresh(in: window)
     }
 
+    /// The app's own has started, with the first window made.
+    private static var started = false
+
     /// What the app starts once, with its first window.
     private func startApp() {
+        LiveFeeds.shared.start()
         AdBlocker.shared.enabled = prefs.shielded
         AdBlocker.shared.compile()
         AdBlocker.shared.startLists()
@@ -548,45 +550,24 @@ final class Browser: NSObject, ObservableObject {
     func restoreSession() {
         // A private window: one new private tab.
         if isPrivate { return show(privateTab(), adopting: true) }
-        // A window opened since the main one: the space's held tabs and a new tab.
-        if extra {
-            let parked = loadRow(spaceID)
-            showRow(parked.tabs, active: parked.active)
-            // With none of its own, a new tab; in front unless one of the
-            // space's tabs was.
-            if !tabs.contains(where: { !$0.held }) {
-                let blank = Tab()
-                adopt(blank)
-                if parked.active == nil { activeID = blank.id }
-            }
-            active?.wake()
-            return
-        }
-        let saved = Session.read(space: spaceID)
-        HeldSync.seed(saved.tabs, in: spaceID)
-        let made = saved.tabs.map { entry -> Tab? in
-            // In the profile it was in, when that isn't the space's.
-            let tab = entry.profile.map { Tab(configuration: Web.configuration(profile: $0)) } ?? Tab()
-            return restore(entry, in: tab) ? tab : nil
-        }
-        let restored = made.compactMap(\.self)
-        guard !restored.isEmpty else {
-            let tab = Tab()
-            adopt(tab)
-            // Build the blank tab's web view a second after launch, so its web
-            // process is ready for the first navigation without slowing the first frame.
-            Task { [weak tab] in
+        // The space's held tabs and this window's own.
+        let parked = loadRow(spaceID)
+        showRow(parked.tabs, active: parked.active)
+        // With none of its own, a new tab; in front unless one of the
+        // space's tabs was.
+        if !tabs.contains(where: { !$0.held }) {
+            let blank = Tab()
+            adopt(blank)
+            if parked.active == nil { activeID = blank.id }
+            // Its web view a second after, so its web process is ready for
+            // the first navigation without slowing the first frame.
+            Task { [weak blank] in
                 try? await Task.sleep(for: .seconds(1))
-                if let tab, tab.isBlank { _ = tab.web }
+                if let blank, blank.isBlank { _ = blank.web }
             }
-            return
         }
-        tabs = restored
-        let here = min(max(0, saved.active), restored.count - 1)
-        activeID = restored[here].id
-        restoreSplits(saved.splits, made)
         // Only the active tab, or its split, loads; the rest wait until they are opened.
-        restored[here].wake()
+        active?.wake()
         wakeSplit()
     }
 
@@ -606,7 +587,8 @@ final class Browser: NSObject, ObservableObject {
         }
         on(prefs.$look) { browser, _ in browser.refreshIconsSoon() }
         on(prefs.$bench) { browser, on in
-            guard !browser.extra else { return }
+            // Once for the app, by the window in front.
+            guard browser === Windows.shared.front else { return }
             if on { Bench.shared.start(for: browser) } else { Bench.shared.stop() }
             browser.announce(on ? "Scripts can drive Mote — see ./bench" : "The bench is closed")
         }
@@ -702,24 +684,21 @@ final class Browser: NSObject, ObservableObject {
         // A private window keeps nothing.
         guard !isPrivate else { return }
         let entries = tabs.compactMap(entry(for:))
-        HeldSync.saved(entries, in: space, by: self)
-        // A window opened since the main one keeps only its open tabs.
-        if extra, let windowID {
-            let loose = tabs.filter { !$0.held }
-            let kept = loose.filter { entry(for: $0) != nil }
-            let front = tabs.first { $0.id == active }
-            Session.write(
-                now: now, window: windowID, space: space,
-                .init(
-                    tabs: kept.compactMap(entry(for:)), active: kept.firstIndex { $0.id == active } ?? 0, splits: savedSplits(kept),
-                    activeHeld: front?.held == true ? front?.heldID?.uuidString : nil,
-                    heldPages: tabs.filter(\.held).compactMap(entry(for:))))
-            return
+        // The space's essentials and pinned tabs, kept in its own file for
+        // every window, when this window changed them.
+        if HeldSync.saved(entries, in: space, by: self) {
+            Session.write(now: now, space: space, .init(tabs: entries.filter(\.isHeld), active: 0))
         }
-        let kept = tabs.filter { entry(for: $0) != nil }
+        // The window's own open tabs, and where it left the held ones.
+        let loose = tabs.filter { !$0.held }
+        let kept = loose.filter { entry(for: $0) != nil }
+        let front = tabs.first { $0.id == active }
         Session.write(
-            now: now, space: space,
-            .init(tabs: kept.compactMap(entry(for:)), active: kept.firstIndex { $0.id == active } ?? 0, splits: savedSplits(kept)))
+            now: now, window: windowID, space: space,
+            .init(
+                tabs: kept.compactMap(entry(for:)), active: kept.firstIndex { $0.id == active } ?? 0, splits: savedSplits(kept),
+                activeHeld: front?.held == true ? front?.heldID?.uuidString : nil,
+                heldPages: tabs.filter(\.held).compactMap(entry(for:))))
     }
 
     /// A tab as the session keeps it: a page, or a kept chat. Private, bench
@@ -1106,31 +1085,19 @@ final class Browser: NSObject, ObservableObject {
     /// Builds a space's row from its saved session without touching the
     /// current one. Its tabs wait and cost little until opened.
     func loadRow(_ space: UUID) -> Parked {
-        if extra, let windowID {
-            // The space's held tabs, and this window's own open ones.
-            let saved = Session.read(window: windowID, space: space)
-            let made = saved.tabs.map { entry -> Tab? in
-                let tab = Tab(configuration: Web.configuration(space: space, profile: entry.profile))
-                return restore(entry, in: tab) ? tab : nil
-            }
-            let loose = made.compactMap(\.self)
-            restoreSplits(saved.splits, made)
-            let held = heldTabs(of: space, pages: saved.heldPages ?? [])
-            let front =
-                held.first { $0.heldID?.uuidString == saved.activeHeld && saved.activeHeld != nil }
-                ?? (loose.indices.contains(saved.active) ? loose[saved.active] : loose.first)
-            let active = front?.id
-            return Parked(tabs: held + loose, active: active)
-        }
-        let saved = Session.read(space: space)
-        HeldSync.seed(saved.tabs, in: space)
+        // The space's held tabs, and this window's own open ones.
+        let saved = Session.read(window: windowID, space: space)
         let made = saved.tabs.map { entry -> Tab? in
             let tab = Tab(configuration: Web.configuration(space: space, profile: entry.profile))
             return restore(entry, in: tab) ? tab : nil
         }
-        let row = made.compactMap(\.self)
+        let loose = made.compactMap(\.self)
         restoreSplits(saved.splits, made)
-        return Parked(tabs: row, active: row.indices.contains(saved.active) ? row[saved.active].id : row.first?.id)
+        let held = heldTabs(of: space, pages: saved.heldPages ?? [])
+        let front =
+            held.first { $0.heldID?.uuidString == saved.activeHeld && saved.activeHeld != nil }
+            ?? (loose.indices.contains(saved.active) ? loose[saved.active] : loose.first)
+        return Parked(tabs: held + loose, active: front?.id)
     }
 
     // MARK: - Closing

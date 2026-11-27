@@ -36,7 +36,7 @@ struct ContentView: View {
                 WindowSetup {
                     window = $0
                     browser.window = $0
-                    WindowDressing.dress($0, main: !browser.extra, id: browser.windowID)
+                    WindowDressing.dress($0, id: browser.windowID)
                     $0.touchBar = browser.touchBarItems.make()
                     arrive()
                 }
@@ -99,15 +99,9 @@ struct ContentView: View {
                 Windows.shared.opener = { [openWindow] in openWindow(id: "window", value: $0) }
                 // Settings opens from any window.
                 SettingsWindow.watch(browser)
-                // The rest belongs to the main window, as before there were others.
-                guard !browser.extra else { return }
-                Windows.shared.main = browser
-                // The windows open at the last quit come back beside it.
-                Windows.shared.restore()
-                AppDelegate.hand(to: browser)
-                BookmarkMenu.shared.start(for: browser)
-                DevelopMenuIcons.shared.start()
-                HistoryMenuIcons.shared.start()
+                // The app's own, with the first window to show, and the windows
+                // open at the last quit beside it.
+                Windows.shared.firstShown(browser)
             }
             // A window opened since the main one takes its tabs with it.
             .onDisappear { Windows.shared.closed(browser) }

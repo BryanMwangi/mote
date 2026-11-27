@@ -209,7 +209,7 @@ final class Profiles: ObservableObject {
     /// A profile: a new tab in it here, or its own Mote when profiles open
     /// that way (or it has things to bring in, which its Mote does). nil for the first.
     func open(_ id: String?, importing: String? = nil) {
-        if !ownMote, importing == nil, let browser = Browser.front ?? Windows.shared.main {
+        if !ownMote, importing == nil, let browser = Browser.front ?? Windows.shared.front {
             return browser.openTab(inProfile: id ?? "")
         }
         openOwn(id, importing: importing)

@@ -28,12 +28,15 @@ enum HeldSync {
     }
 
     /// A window saved a space: if its held tabs changed, the others follow.
-    static func saved(_ entries: [Session.Entry], in space: UUID, by source: Browser) {
+    /// Whether they changed, for the space's file to be written.
+    @discardableResult
+    static func saved(_ entries: [Session.Entry], in space: UUID, by source: Browser) -> Bool {
         let held = entries.filter(\.isHeld)
         let shape = held.map(Shape.init)
-        guard known[space] != shape else { return }
+        guard known[space] != shape else { return false }
         known[space] = shape
         for browser in Windows.shared.all where browser !== source { browser.followHeld(held, in: space) }
+        return true
     }
 }
 
@@ -79,7 +82,6 @@ extension Browser {
         } else {
             parked[space]?.tabs = next
         }
-        // The main window keeps the space's held tabs in its file.
-        if !extra { saveSoon() }
+        saveSoon()
     }
 }

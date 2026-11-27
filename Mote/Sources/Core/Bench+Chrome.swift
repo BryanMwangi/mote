@@ -187,6 +187,8 @@ extension Bench {
         // A notice as it would show (test runs): an update's, or a plain line.
         // Memory short, as a warning from the system would say (test runs).
         if Storage.testing, request.string("relieve") != nil { Browser.relieve() }
+        // A click on the Dock icon with no window showing (test runs).
+        if Storage.testing, request.string("dock") != nil { _ = NSApp.delegate?.applicationShouldHandleReopen?(NSApp, hasVisibleWindows: false) }
         // The window in front minimised to the Dock, as its yellow button does (test runs).
         if Storage.testing, request.string("minimise") != nil { (Browser.front?.window ?? AppDelegate.window)?.miniaturize(nil) }
         // A link as another app hands it to Mote (test runs).
@@ -601,7 +603,7 @@ extension Bench {
             call.answer([
                 "windows": all().enumerated().map { index, browser in
                     [
-                        "index": index + 1, "front": browser === Browser.front, "extra": browser.extra, "space": browser.space.name,
+                        "index": index + 1, "front": browser === Browser.front, "space": browser.space.name,
                         "tabs": browser.tabs.map { $0.address?.host() ?? "blank" }, "shown": browser.window?.isVisible ?? false,
                     ] as [String: Any]
                 }

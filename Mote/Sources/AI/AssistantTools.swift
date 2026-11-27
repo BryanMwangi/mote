@@ -88,7 +88,7 @@ final class AssistantTools {
     /// there whichever window is in front; the window in front for a chat
     /// that isn't in one. Nil with none on.
     static func current(chat: UUID?, driver: String = "Assistant") -> AssistantTools? {
-        guard let browser = window(of: chat) ?? Browser.front ?? Windows.shared.main, browser.prefs.aiReads else { return nil }
+        guard let browser = window(of: chat) ?? Browser.front ?? Windows.shared.front, browser.prefs.aiReads else { return nil }
         return AssistantTools(browser: browser, acts: browser.prefs.aiActs, chat: chat, driver: driver, outside: false)
     }
 
@@ -102,7 +102,7 @@ final class AssistantTools {
 
     /// For a coding agent from outside (Settings › General › Let coding agents use Mote).
     static func outside(driver: String) -> AssistantTools? {
-        guard let browser = Browser.front ?? Windows.shared.main, browser.prefs.agentsUseMote else { return nil }
+        guard let browser = Browser.front ?? Windows.shared.front, browser.prefs.agentsUseMote else { return nil }
         return AssistantTools(browser: browser, acts: true, chat: nil, driver: driver, outside: true)
     }
 
