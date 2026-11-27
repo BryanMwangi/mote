@@ -119,7 +119,14 @@ enum LinkInbox {
             Task { @MainActor in openWindow() }
             return
         }
-        open(url, in: browser)
+        open(url, in: target ?? browser)
+    }
+
+    /// The window a link goes to: the one in front, when it's a browser
+    /// window that isn't private and is open; else the first one's.
+    private static var target: Browser? {
+        guard let front = Browser.front, !front.isPrivate, front.window?.isVisible == true else { return nil }
+        return front
     }
 
     /// Links that came before the window: the first into its blank tab, the
@@ -145,7 +152,7 @@ enum LinkInbox {
         browser.arrive(url)
         // Bring the window back if it was closed. It's looked for among the app's
         // windows too: a stale reference would open a second one.
-        if let window = AppDelegate.window ?? browserWindow() {
+        if let window = browser.window ?? AppDelegate.window ?? browserWindow() {
             window.makeKeyAndOrderFront(nil)
         } else {
             _ = NSApp.delegate?.applicationOpenUntitledFile?(NSApp)

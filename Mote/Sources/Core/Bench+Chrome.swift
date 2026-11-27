@@ -187,6 +187,8 @@ extension Bench {
         // A notice as it would show (test runs): an update's, or a plain line.
         // Memory short, as a warning from the system would say (test runs).
         if Storage.testing, request.string("relieve") != nil { Browser.relieve() }
+        // A link as another app hands it to Mote (test runs).
+        if Storage.testing, let link = request.string("inbox").flatMap(URL.init(string:)) { LinkInbox.take(link) }
         // Replies' steps, and their files, opened or folded as a click does (test runs).
         for (key, name) in [("steps", StepsSummary.benchFold), ("stepfile", StepsSummary.benchFile)] where Storage.testing {
             if let how = request.string(key) { NotificationCenter.default.post(name: name, object: how == "open") }
