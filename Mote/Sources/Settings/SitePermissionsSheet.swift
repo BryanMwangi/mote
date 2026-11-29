@@ -8,7 +8,7 @@ struct SitePermissionsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     /// The list as edited, saved only with Save Changes.
-    @State private var sites: [(host: String, allowed: Bool)] = []
+    @State private var sites: [(host: String, answer: SitePermissions.Answer)] = []
     @State private var blocksNew = false
     @State private var query = ""
     @State private var picked: String?
@@ -40,8 +40,9 @@ struct SitePermissionsSheet: View {
                         Text(site.host).lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Picker("", selection: answer(for: site.host)) {
-                            Text("Allow").tag(true)
-                            Text("Block").tag(false)
+                            Text("Allow").tag(SitePermissions.Answer.allow)
+                            Text("Block").tag(SitePermissions.Answer.block)
+                            Text("Always Ask").tag(SitePermissions.Answer.ask)
                         }
                         .labelsHidden()
                         .fixedSize()
@@ -87,21 +88,21 @@ struct SitePermissionsSheet: View {
         }
     }
 
-    private var shown: [(host: String, allowed: Bool)] {
+    private var shown: [(host: String, answer: SitePermissions.Answer)] {
         let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
         return needle.isEmpty ? sites : sites.filter { $0.host.contains(needle) }
     }
 
-    private func answer(for host: String) -> Binding<Bool> {
+    private func answer(for host: String) -> Binding<SitePermissions.Answer> {
         Binding(
-            get: { sites.first { $0.host == host }?.allowed ?? false },
-            set: { allowed in if let index = sites.firstIndex(where: { $0.host == host }) { sites[index].allowed = allowed } })
+            get: { sites.first { $0.host == host }?.answer ?? .block },
+            set: { answer in if let index = sites.firstIndex(where: { $0.host == host }) { sites[index].answer = answer } })
     }
 
     private func save() {
         let kept = Set(sites.map(\.host))
         for old in SitePermissions.sites(kind) where !kept.contains(old.host) { SitePermissions.remember(old.host, kind, nil) }
-        for site in sites { SitePermissions.remember(site.host, kind, site.allowed) }
+        for site in sites { SitePermissions.keep(site.host, kind, site.answer) }
         SitePermissions.blockNew(kind, blocksNew)
         dismiss()
     }

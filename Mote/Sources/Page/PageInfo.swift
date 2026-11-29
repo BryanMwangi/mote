@@ -168,12 +168,12 @@ private struct PageInfoView: View {
         Picker(
             title,
             selection: Binding(
-                get: { SitePermissions.remembered(host, kind).map { $0 ? 1 : 2 } ?? 0 },
-                set: { SitePermissions.remember(host, kind, $0 == 0 ? nil : $0 == 1) })
+                get: { SitePermissions.kept(host, kind) ?? .ask },
+                set: { SitePermissions.keep(host, kind, $0) })
         ) {
-            Text("Always Ask").tag(0)
-            Text("Allow").tag(1)
-            Text("Block").tag(2)
+            Text("Always Ask").tag(SitePermissions.Answer.ask)
+            Text("Allow").tag(SitePermissions.Answer.allow)
+            Text("Block").tag(SitePermissions.Answer.block)
         }
     }
 

@@ -11,6 +11,8 @@ struct PermissionCard: View {
 
     private static let width: CGFloat = 310
 
+    private var alwaysAsks: Bool { SitePermissions.kept(ask.host, ask.kind) == .ask }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
@@ -20,9 +22,12 @@ struct PermissionCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(minHeight: 28)
             }
-            Toggle("Remember for this site", isOn: $remember)
-                .toggleStyle(.checkbox)
-                .font(.system(size: 12))
+            // A site set to always ask is asked again, whatever's answered now.
+            if !alwaysAsks {
+                Toggle("Remember for this site", isOn: $remember)
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 12))
+            }
             HStack(spacing: 8) {
                 Spacer()
                 Pill("Block") { permissions.answer(ask, allow: false, remember: remember) }

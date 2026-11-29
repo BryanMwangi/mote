@@ -317,17 +317,17 @@ private struct SiteSettings: View {
                     (.screen, "rectangle.on.rectangle", "Screen Sharing"), (.speech, "waveform", "Speech Recognition"),
                 ], id: \.1
             ) { kind, symbol, title in
-                if let allowed = SitePermissions.remembered(host, kind) {
+                if let kept = SitePermissions.kept(host, kind) {
                     SettingLine(
-                        symbol: allowed ? symbol : "\(symbol).slash", title: title, state: allowed ? "Allowed" : "Blocked", on: allowed
+                        symbol: kept == .block ? "\(symbol).slash" : symbol, title: title,
+                        state: kept == .allow ? "Allowed" : kept == .block ? "Blocked" : "Always Ask", on: kept == .allow
                     ) {
-                        keep(kind, !allowed)
+                        keep(kind, kept == .allow ? .block : .allow)
                     }
                     .contextMenu {
-                        Button("Allow") { keep(kind, true) }.disabled(allowed)
-                        Button("Block") { keep(kind, false) }.disabled(!allowed)
-                        Divider()
-                        Button("Ask Next Time") { keep(kind, nil) }
+                        Button("Allow") { keep(kind, .allow) }.disabled(kept == .allow)
+                        Button("Block") { keep(kind, .block) }.disabled(kept == .block)
+                        Button("Always Ask") { keep(kind, .ask) }.disabled(kept == .ask)
                     }
                 }
             }
@@ -338,9 +338,9 @@ private struct SiteSettings: View {
         .onAppear { blocking = !AdBlocker.shared.isPaused(on: host) }
     }
 
-    /// Keeps an answer for the site, or forgets it (nil): it asks again.
-    private func keep(_ kind: SitePermissions.Kind, _ allowed: Bool?) {
-        SitePermissions.remember(host, kind, allowed)
+    /// Keeps an answer for the site: allowed, blocked, or asked every time.
+    private func keep(_ kind: SitePermissions.Kind, _ answer: SitePermissions.Answer) {
+        SitePermissions.keep(host, kind, answer)
         changed += 1
     }
 }

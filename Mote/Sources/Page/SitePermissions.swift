@@ -67,6 +67,10 @@ final class SitePermissions {
         }
     }
 
+    /// What a site was told for good: allowed, blocked, or asked every time,
+    /// which a one-off answer in the question doesn't change.
+    enum Answer: Equatable { case allow, block, ask }
+
     struct Ask: Identifiable, Equatable {
         let id = UUID()
         let tab: Tab.ID
@@ -82,7 +86,7 @@ final class SitePermissions {
     /// again from the same tab waits on the one already asked.
     func ask(_ kind: Kind, host: String, tab: Tab.ID, answer: @escaping (Bool) -> Void) {
         if let kept = Self.remembered(host, kind) { return answer(kept) }
-        if Self.blocksNew(kind) { return answer(false) }
+        if Self.blocksNew(kind), Self.kept(host, kind) != .ask { return answer(false) }
         if let same = asks.first(where: { $0.tab == tab && $0.host == host && $0.kind == kind }) {
             let first = answers[same.id]
             answers[same.id] = {
@@ -99,7 +103,7 @@ final class SitePermissions {
     func first(for tab: Tab.ID) -> Ask? { asks.first { $0.tab == tab } }
 
     func answer(_ ask: Ask, allow: Bool, remember: Bool) {
-        if remember { Self.remember(ask.host, ask.kind, allow) }
+        if remember, Self.kept(ask.host, ask.kind) != .ask { Self.remember(ask.host, ask.kind, allow) }
         asks.removeAll { $0.id == ask.id }
         answers.removeValue(forKey: ask.id)?(allow)
     }
@@ -115,6 +119,24 @@ final class SitePermissions {
         Storage.settings.object(forKey: kind.key(host)) as? Bool
     }
 
+    /// Kept beside the yes or no answers, which read it as nothing kept.
+    private static let alwaysAsk = "ask"
+
+    /// The answer kept for `host`, "always ask" among them, or nil for none.
+    static func kept(_ host: String, _ kind: Kind) -> Answer? {
+        switch Storage.settings.object(forKey: kind.key(host)) {
+        case let allowed as Bool: allowed ? .allow : .block
+        case let word as String where word == alwaysAsk: .ask
+        default: nil
+        }
+    }
+
+    static func keep(_ host: String, _ kind: Kind, _ answer: Answer?) {
+        guard answer == .ask else { return remember(host, kind, answer.map { $0 == .allow }) }
+        Storage.settings.set(alwaysAsk, forKey: kind.key(host))
+        if kind == .notifications { Task { @MainActor in WebPushService.shared.forget(host: host) } }
+    }
+
     static func remember(_ host: String, _ kind: Kind, _ allowed: Bool?) {
         if let allowed { Storage.settings.set(allowed, forKey: kind.key(host)) } else { Storage.settings.removeObject(forKey: kind.key(host)) }
         // No longer allowed to notify: its push subscriptions go too.
@@ -122,14 +144,15 @@ final class SitePermissions {
     }
 
     /// Each site with an answer kept, by host.
-    static func sites(_ kind: Kind) -> [(host: String, allowed: Bool)] {
+    static func sites(_ kind: Kind) -> [(host: String, answer: Answer)] {
         let probe = kind.key("\u{1}")
         let (head, tail) = (probe.components(separatedBy: "\u{1}")[0], probe.components(separatedBy: "\u{1}")[1])
-        return Storage.settings.dictionaryRepresentation()
-            .compactMap { key, value -> (String, Bool)? in
-                guard key.hasPrefix(head), key.hasSuffix(tail), let allowed = value as? Bool else { return nil }
+        return Storage.settings.dictionaryRepresentation().keys
+            .compactMap { key -> (String, Answer)? in
+                guard key.hasPrefix(head), key.hasSuffix(tail) else { return nil }
                 let host = String(key.dropFirst(head.count).dropLast(tail.count))
-                return host.isEmpty || host.contains("|") || host.hasPrefix("*") ? nil : (host, allowed)
+                guard !host.isEmpty, !host.contains("|"), !host.hasPrefix("*"), let answer = kept(host, kind) else { return nil }
+                return (host, answer)
             }
             .sorted { $0.0 < $1.0 }
     }
