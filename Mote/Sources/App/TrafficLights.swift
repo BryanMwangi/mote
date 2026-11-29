@@ -77,22 +77,31 @@ struct TrafficLights: FillsRoom {
             Self.groups.setObject(group, forKey: window)
             return group
         }
-        /// AppKit still tiles the group and its buttons as the window resizes,
-        /// to where its own title bar had them: whenever it moves them, they
-        /// go back to Mote's place.
+        /// AppKit still tiles the buttons as the window resizes, to where its
+        /// own title bar had them. Each time it moves one, it goes back at
+        /// once, in the same pass, before the frame is drawn: put back later,
+        /// the two took turns and the buttons jumped on every frame of a resize.
         private static func holdInPlace(_ group: NSView, in window: NSWindow) {
-            let views = [group] + buttons.compactMap { window.standardWindowButton($0) }
-            for view in views {
-                view.postsFrameChangedNotifications = true
-                _ = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: .main) {
-                    [weak window] _ in
-                    MainActor.assumeIsolated {
-                        guard let window else { return }
-                        // Moved while Mote placed the others (AppKit tiles them
-                        // together): once more, after.
-                        if placing { return movedMeanwhile = true }
-                        for host in hosts.allObjects where host.window === window { host.layoutControls() }
-                    }
+            for view in [group] + buttons.compactMap({ window.standardWindowButton($0) }) { watch(view, in: window) }
+        }
+
+        /// The views watched. AppKit makes a new zoom button now and then (it
+        /// carries the full-screen and tiling menu), which is watched too
+        /// when it turns up: the first one watched alone left the new one
+        /// wherever AppKit put it.
+        private static let watchedViews = NSHashTable<NSView>.weakObjects()
+
+        private static func watch(_ view: NSView, in window: NSWindow) {
+            guard !watchedViews.contains(view) else { return }
+            watchedViews.add(view)
+            view.postsFrameChangedNotifications = true
+            _ = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: nil) {
+                [weak window] _ in
+                MainActor.assumeIsolated {
+                    guard let window else { return }
+                    // Moving one makes AppKit tile the others: placed again after.
+                    if placing { return movedMeanwhile = true }
+                    for host in hosts.allObjects where host.window === window { host.layoutControls() }
                 }
             }
         }
@@ -139,41 +148,41 @@ struct TrafficLights: FillsRoom {
         fileprivate func layoutControls() {
             guard let window, let group = Self.groups.object(forKey: window), group.superview === self else { return }
             Self.placing = true
-            Self.movedMeanwhile = false
-            defer {
-                Self.placing = false
-                // AppKit moved one as Mote placed another: placed again, once
-                // it has done, only if it's still out of place.
-                if Self.movedMeanwhile {
-                    Self.movedMeanwhile = false
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self, !self.inPlace else { return }
-                        self.layoutControls()
-                    }
-                }
-            }
-            Self.titlebars.object(forKey: window)?.isHidden = true
-            group.frame = bounds
-            let center = ChromeLayout.lights(for: strip ? .strip : .sidebar)
-            for (index, type) in Self.buttons.enumerated() {
-                guard let button = window.standardWindowButton(type) else { continue }
-                button.autoresizingMask = []
-                let y =
-                    group.isFlipped
-                    ? center.y - inset - button.frame.height / 2 : bounds.height - center.y + inset - button.frame.height / 2
-                button.setFrameOrigin(NSPoint(x: center.x - inset + CGFloat(index) * 20 - button.frame.width / 2, y: y))
-                button.isHidden = false
-                button.updateTrackingAreas()
+            defer { Self.placing = false }
+            // Until AppKit leaves them be: a pass or two.
+            for _ in 0..<4 {
+                Self.movedMeanwhile = false
+                place(group, in: window)
+                if !Self.movedMeanwhile { break }
             }
             group.updateTrackingAreas()
         }
-        /// Each button where `layoutControls` puts it.
-        private var inPlace: Bool {
-            guard let window, let group = Self.groups.object(forKey: window), group.frame == bounds else { return false }
+
+        /// AppKit keeps the zoom button where its title bar has it, putting it
+        /// back each time it's moved, so the zoom button stays and the group
+        /// moves (its place only: sizing it lays the title bar out again) to
+        /// bring it to Mote's place; the other two, which stay where they're
+        /// put, go beside it.
+        private func place(_ group: NSView, in window: NSWindow) {
+            Self.titlebars.object(forKey: window)?.isHidden = true
+            guard let zoom = window.standardWindowButton(.zoomButton) else { return }
             let center = ChromeLayout.lights(for: strip ? .strip : .sidebar)
-            return Self.buttons.enumerated().allSatisfy { index, type in
-                guard let button = window.standardWindowButton(type) else { return true }
-                return abs(button.frame.midX - (center.x - inset + CGFloat(index) * 20)) < 0.5
+            // The zoom button's middle, where it is and where it goes, in this view's points.
+            let now = group.convert(NSPoint(x: zoom.frame.midX, y: zoom.frame.midY), to: self)
+            let goes = NSPoint(x: center.x - inset + 40, y: center.y - inset)
+            let origin = NSPoint(x: group.frame.minX + goes.x - now.x, y: group.frame.minY + goes.y - now.y)
+            if abs(origin.x - group.frame.minX) > 0.25 || abs(origin.y - group.frame.minY) > 0.25 { group.setFrameOrigin(origin) }
+            for (index, type) in Self.buttons.enumerated() {
+                guard let button = window.standardWindowButton(type) else { continue }
+                Self.watch(button, in: window)
+                button.isHidden = false
+                guard button !== zoom else { continue }
+                button.autoresizingMask = []
+                let place = NSPoint(x: zoom.frame.minX - CGFloat(2 - index) * 20, y: zoom.frame.minY)
+                if button.frame.origin != place {
+                    button.setFrameOrigin(place)
+                    button.updateTrackingAreas()
+                }
             }
         }
 
