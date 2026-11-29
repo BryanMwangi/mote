@@ -5,16 +5,18 @@ import SwiftUI
 /// Mac's own sidebars and toolbars do: one click picks a tab or presses a
 /// button, where it took two, the first only bringing the window forward.
 /// Pages keep WebKit's own rule: a click on one lands on its web view.
-final class FirstClickHost<Content: View>: NSHostingView<Content> {
+///
+/// Not generic: Swift 6.2's optimizer crashes on a generic subclass's deinit.
+final class FirstClickHost: NSHostingView<AnyView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 /// A split view's pane drawn by SwiftUI, taking the first click.
-final class FirstClickPane<Content: View>: NSViewController {
-    let host: FirstClickHost<Content>
+final class FirstClickPane: NSViewController {
+    let host: FirstClickHost
 
-    init(rootView: Content) {
-        host = FirstClickHost(rootView: rootView)
+    init(rootView: some View) {
+        host = FirstClickHost(rootView: AnyView(rootView))
         host.sizingOptions = []
         host.safeAreaRegions = []
         super.init(nibName: nil, bundle: nil)

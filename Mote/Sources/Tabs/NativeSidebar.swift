@@ -22,8 +22,8 @@ struct NativeSidebar: NSViewControllerRepresentable {
     final class Controller: NSSplitViewController {
         private let browser: Browser
         private let prefs: Preferences
-        private let sidebar: FirstClickPane<Side>
-        private let detail: FirstClickPane<ChromeDetail>
+        private let sidebar: FirstClickPane
+        private let detail: FirstClickPane
         let sidebarItem: NSSplitViewItem
         private var collapsed: Bool
         /// A fold is sliding. ⌃⌥S pressed again meanwhile waits for it: when

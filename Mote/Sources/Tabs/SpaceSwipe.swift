@@ -423,7 +423,7 @@ struct SwipeTrack: FillsRoom {
     }
 
     final class Holder: NSView, CAAnimationDelegate {
-        let host: FirstClickHost<AnyView>
+        let host: FirstClickHost
         private let swipe: SwipeOffset
         private var watch: AnyCancellable?
 
