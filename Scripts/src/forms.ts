@@ -12,6 +12,8 @@ import {
   fillSignIn,
   isNameField,
   isPassword,
+  nameStep,
+  setFieldValue,
   signInFields,
   submittedCredentials,
 } from './forms/sign-in';
@@ -77,6 +79,14 @@ function findSignIn() {
   return signInFields(document);
 }
 
+/** A sign-in's first step, filled with the account's name alone. */
+function fillStep(user: string): boolean {
+  const field = nameStep(document.activeElement);
+  if (!field) return false;
+  setFieldValue(field, user);
+  return true;
+}
+
 /**
  * What is in the fields when they are sent. Said every time (a click on "show
  * password" says it too) because Swift only listens once the page has moved
@@ -92,13 +102,19 @@ let reported = '';
 /** Whether the caret is in a sign-in field, whose frame moves with the page. */
 let hanging = false;
 
-/** Where the caret is, and the frame of the sign-in field it's in, which the account list hangs from. */
+/**
+ * Where the caret is, and the frame of the sign-in field it's in, which the
+ * account list hangs from: a sign-in's, or its first step's, the name
+ * before the password. Else a contact field's.
+ */
 function caret(): void {
   const focused = document.activeElement;
   const fields = findSignIn();
-  const inSignIn = fields && focused && (focused === fields.user || focused === fields.password);
+  const inSignIn =
+    (fields && focused && (focused === fields.user || focused === fields.password)) || !!nameStep(focused);
   const rect = inSignIn && focused ? fieldFrame(focused) : null;
-  const contact = !inSignIn && contactPart(focused) ? fieldFrame(focused!) : null;
+  const part = inSignIn ? null : contactPart(focused);
+  const contact = part ? fieldFrame(focused!) : null;
   hanging = rect !== null || contact !== null;
   const message: FormMessage = { kind: 'focus', typing: acceptsTyping(focused), rect, contact };
   const said = JSON.stringify(message);
@@ -127,7 +143,9 @@ function installForms(): void {
   window.__moteForms = {
     unsaved: () => typed.unsaved(),
     fill: (user, password, menu) =>
-      menu ? fillAround(menuField, user, password) !== null : fillSignIn(findSignIn(), user, password),
+      menu
+        ? fillAround(menuField, user, password) !== null
+        : fillSignIn(findSignIn(), user, password) || fillStep(user),
     hasPassword: () => !!findSignIn(),
     suggest: (password) => fillNewPassword(menuField, password),
     contact: (card) => fillContact(document.activeElement, card),

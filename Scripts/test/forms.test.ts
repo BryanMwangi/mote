@@ -4,6 +4,7 @@ import {
   fillNewPassword,
   fillSignIn,
   isNameField,
+  nameStep,
   signInFields,
   submittedCredentials,
 } from '../src/forms/sign-in';
@@ -144,6 +145,21 @@ describe('fillAround', () => {
 
   it('gives up on a field that is gone', () => {
     expect(fillAround(document.createElement('input'), 'me', 'pw')).toBeNull();
+  });
+});
+
+describe('nameStep', () => {
+  it("is a sign-in's first step: a username field, or a lone account-name field", () => {
+    document.body.innerHTML = `
+      <form><input id="u" type="email" autocomplete="username"><input id="other"></form>
+      <form><input id="lone" type="email" name="email"></form>
+      <form><input id="mail" type="email"><input id="name" name="name"></form>
+      <input id="search" type="search" autocomplete="username">`;
+    expect(nameStep(byId('u'))).toBe(byId('u'));
+    expect(nameStep(byId('lone'))).toBe(byId('lone'));
+    expect(nameStep(byId('mail'))).toBeNull();
+    expect(nameStep(byId('search'))).toBeNull();
+    expect(nameStep(null)).toBeNull();
   });
 });
 
@@ -316,6 +332,25 @@ describe('contact details', () => {
       'postal',
       null,
       null,
+    ]);
+  });
+
+  it('reads names in whole words, and long labels and boxes to write in as questions', () => {
+    document.body.innerHTML = `
+      <label for="a">Capacity</label><input id="a">
+      <label for="b">Statement</label><input id="b">
+      <input id="c" name="billingCity"><input id="d" name="billing_zip">
+      <label for="e">Tell us about your company and what it does</label><input id="e">
+      <label for="f">Company</label><textarea id="f"></textarea>
+      <textarea id="g" autocomplete="street-address"></textarea>`;
+    expect([part('a'), part('b'), part('c'), part('d'), part('e'), part('f'), part('g')]).toEqual([
+      null,
+      null,
+      'city',
+      'postal',
+      null,
+      null,
+      'street',
     ]);
   });
 

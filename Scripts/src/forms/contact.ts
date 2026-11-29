@@ -38,25 +38,42 @@ const TOKENS: Record<string, ContactPart> = {
   organization: 'organization',
 };
 
-/** Else, what the field is called, by its name, id, placeholder or label. */
+/**
+ * Else, what the field is called, by its name, id, placeholder or label, in
+ * whole words: "capacity" isn't a city, nor a "statement" a state.
+ */
 const WORDS: [RegExp, ContactPart][] = [
-  [/first.?name|given.?name|forename|vorname|prénom/i, 'given'],
-  [/last.?name|family.?name|surname|nachname/i, 'family'],
-  [/e.?mail/i, 'email'],
-  [/phone|mobile|tel\b|telephone/i, 'tel'],
-  [/post.?code|zip|postal/i, 'postal'],
-  [/city|town/i, 'city'],
-  [/state|province|county|region/i, 'region'],
-  [/country/i, 'country'],
-  [/address|street/i, 'street'],
-  [/company|organi[sz]ation|employer/i, 'organization'],
-  [/full.?name|your.?name|^name$/i, 'name'],
+  [/\b(first ?name|given ?name|forename|vorname|prénom)\b/, 'given'],
+  [/\b(last ?name|family ?name|surname|nachname)\b/, 'family'],
+  [/\be ?mail\b/, 'email'],
+  [/\b(phone|mobile|tel|telephone)\b/, 'tel'],
+  [/\b(post ?code|zip|zip ?code|postal)\b/, 'postal'],
+  [/\b(city|town)\b/, 'city'],
+  [/\b(state|province|county|region)\b/, 'region'],
+  [/\bcountry\b/, 'country'],
+  [/\b(address|street)\b/, 'street'],
+  [/\b(company|organi[sz]ation|employer)\b/, 'organization'],
+  [/\b(full ?name|your ?name)\b|^name$/, 'name'],
 ];
 
-function described(field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): string {
-  const label = field.labels?.[0]?.textContent ?? field.getAttribute('aria-label') ?? '';
+/** A label longer than this is a question or a sentence, not a field's name. */
+const LABEL_MAX = 40;
+
+/** Words apart and lowercase: `billingCity`, `billing_city` and "Billing city" alike. */
+function words(text: string): string {
+  return text
+    .replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function described(field: HTMLInputElement | HTMLSelectElement): string {
+  const label = (field.labels?.[0]?.textContent ?? field.getAttribute('aria-label') ?? '').trim();
   const placeholder = 'placeholder' in field ? field.placeholder : '';
-  return [field.name, field.id, placeholder, label].join(' ');
+  const parts = [field.name, field.id, placeholder.length <= LABEL_MAX ? placeholder : ''];
+  if (label.length <= LABEL_MAX) parts.push(label);
+  return parts.map(words).filter(Boolean).join(' | ');
 }
 
 /** What a field asks for of the person's details, or null. Never a password. */
@@ -78,8 +95,15 @@ export function contactPart(element: Element | null): ContactPart | null {
   }
   if (element instanceof HTMLInputElement && element.type === 'email') return 'email';
   if (element instanceof HTMLInputElement && element.type === 'tel') return 'tel';
-  const words = described(element);
-  return WORDS.find(([pattern]) => pattern.test(words))?.[1] ?? null;
+  // A box to write in is the page's question, whatever its label says.
+  if (element instanceof HTMLTextAreaElement) return null;
+  return (
+    WORDS.find(([pattern]) =>
+      described(element)
+        .split(' | ')
+        .some((text) => pattern.test(text)),
+    )?.[1] ?? null
+  );
 }
 
 /** A field's value from the card: a full name split where the page asks for parts. */

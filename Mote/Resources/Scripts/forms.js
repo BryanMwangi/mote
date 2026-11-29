@@ -39,6 +39,19 @@
 		return inputType(input) === "email" || /user|login|email/i.test(`${input.autocomplete} ${input.name} ${input.id}`);
 	}
 	/**
+	* A sign-in's first step, when its password comes on a page or step after:
+	* the account's name field, said so by the page (`autocomplete` username or
+	* webauthn), or one that looks it and is the only field to type in around it.
+	* Null for anything else.
+	*/
+	function nameStep(field) {
+		if (!(field instanceof HTMLInputElement) || !takesName(field) || !hasSize(field)) return null;
+		const tokens = (field.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/);
+		if (tokens.includes("username") || tokens.includes("webauthn")) return field;
+		if (!isNameField(field)) return null;
+		return [...(field.form || field.closest("form") || document).querySelectorAll("input, textarea")].filter((other) => (other instanceof HTMLTextAreaElement || takesName(other)) && hasSize(other)).length === 1 ? field : null;
+	}
+	/**
 	* The page's sign-in, or null when it has none: the first password field that
 	* is shown, and the last field before it (in its form, or the document) that
 	* could hold a name.
@@ -149,29 +162,39 @@
 		"country-name": "country",
 		organization: "organization"
 	};
-	/** Else, what the field is called, by its name, id, placeholder or label. */
+	/**
+	* Else, what the field is called, by its name, id, placeholder or label, in
+	* whole words: "capacity" isn't a city, nor a "statement" a state.
+	*/
 	const WORDS = [
-		[/first.?name|given.?name|forename|vorname|prénom/i, "given"],
-		[/last.?name|family.?name|surname|nachname/i, "family"],
-		[/e.?mail/i, "email"],
-		[/phone|mobile|tel\b|telephone/i, "tel"],
-		[/post.?code|zip|postal/i, "postal"],
-		[/city|town/i, "city"],
-		[/state|province|county|region/i, "region"],
-		[/country/i, "country"],
-		[/address|street/i, "street"],
-		[/company|organi[sz]ation|employer/i, "organization"],
-		[/full.?name|your.?name|^name$/i, "name"]
+		[/\b(first ?name|given ?name|forename|vorname|prénom)\b/, "given"],
+		[/\b(last ?name|family ?name|surname|nachname)\b/, "family"],
+		[/\be ?mail\b/, "email"],
+		[/\b(phone|mobile|tel|telephone)\b/, "tel"],
+		[/\b(post ?code|zip|zip ?code|postal)\b/, "postal"],
+		[/\b(city|town)\b/, "city"],
+		[/\b(state|province|county|region)\b/, "region"],
+		[/\bcountry\b/, "country"],
+		[/\b(address|street)\b/, "street"],
+		[/\b(company|organi[sz]ation|employer)\b/, "organization"],
+		[/\b(full ?name|your ?name)\b|^name$/, "name"]
 	];
+	/** A label longer than this is a question or a sentence, not a field's name. */
+	const LABEL_MAX = 40;
+	/** Words apart and lowercase: `billingCity`, `billing_city` and "Billing city" alike. */
+	function words(text) {
+		return text.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
+	}
 	function described(field) {
-		const label = field.labels?.[0]?.textContent ?? field.getAttribute("aria-label") ?? "";
+		const label = (field.labels?.[0]?.textContent ?? field.getAttribute("aria-label") ?? "").trim();
 		const placeholder = "placeholder" in field ? field.placeholder : "";
-		return [
+		const parts = [
 			field.name,
 			field.id,
-			placeholder,
-			label
-		].join(" ");
+			placeholder.length <= LABEL_MAX ? placeholder : ""
+		];
+		if (label.length <= LABEL_MAX) parts.push(label);
+		return parts.map(words).filter(Boolean).join(" | ");
 	}
 	/** What a field asks for of the person's details, or null. Never a password. */
 	function contactPart(element) {
@@ -189,8 +212,8 @@
 		}
 		if (element instanceof HTMLInputElement && element.type === "email") return "email";
 		if (element instanceof HTMLInputElement && element.type === "tel") return "tel";
-		const words = described(element);
-		return WORDS.find(([pattern]) => pattern.test(words))?.[1] ?? null;
+		if (element instanceof HTMLTextAreaElement) return null;
+		return WORDS.find(([pattern]) => described(element).split(" | ").some((text) => pattern.test(text)))?.[1] ?? null;
 	}
 	/** A field's value from the card: a full name split where the page asks for parts. */
 	function valueFor(part, card) {
@@ -367,6 +390,13 @@
 	function findSignIn() {
 		return signInFields(document);
 	}
+	/** A sign-in's first step, filled with the account's name alone. */
+	function fillStep(user) {
+		const field = nameStep(document.activeElement);
+		if (!field) return false;
+		setFieldValue(field, user);
+		return true;
+	}
 	/**
 	* What is in the fields when they are sent. Said every time (a click on "show
 	* password" says it too) because Swift only listens once the page has moved
@@ -384,13 +414,17 @@
 	let reported = "";
 	/** Whether the caret is in a sign-in field, whose frame moves with the page. */
 	let hanging = false;
-	/** Where the caret is, and the frame of the sign-in field it's in, which the account list hangs from. */
+	/**
+	* Where the caret is, and the frame of the sign-in field it's in, which the
+	* account list hangs from: a sign-in's, or its first step's, the name
+	* before the password. Else a contact field's.
+	*/
 	function caret() {
 		const focused = document.activeElement;
 		const fields = findSignIn();
-		const inSignIn = fields && focused && (focused === fields.user || focused === fields.password);
+		const inSignIn = fields && focused && (focused === fields.user || focused === fields.password) || !!nameStep(focused);
 		const rect = inSignIn && focused ? fieldFrame(focused) : null;
-		const contact = !inSignIn && contactPart(focused) ? fieldFrame(focused) : null;
+		const contact = (inSignIn ? null : contactPart(focused)) ? fieldFrame(focused) : null;
 		hanging = rect !== null || contact !== null;
 		const message = {
 			kind: "focus",
@@ -422,7 +456,7 @@
 		document.addEventListener("input", (event) => typed.record(event), true);
 		window.__moteForms = {
 			unsaved: () => typed.unsaved(),
-			fill: (user, password, menu) => menu ? fillAround(menuField, user, password) !== null : fillSignIn(findSignIn(), user, password),
+			fill: (user, password, menu) => menu ? fillAround(menuField, user, password) !== null : fillSignIn(findSignIn(), user, password) || fillStep(user),
 			hasPassword: () => !!findSignIn(),
 			suggest: (password) => fillNewPassword(menuField, password),
 			contact: (card) => fillContact(document.activeElement, card)

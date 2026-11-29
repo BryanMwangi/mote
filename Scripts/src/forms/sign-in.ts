@@ -47,6 +47,25 @@ export function isNameField(input: HTMLInputElement): boolean {
 }
 
 /**
+ * A sign-in's first step, when its password comes on a page or step after:
+ * the account's name field, said so by the page (`autocomplete` username or
+ * webauthn), or one that looks it and is the only field to type in around it.
+ * Null for anything else.
+ */
+export function nameStep(field: Element | null): HTMLInputElement | null {
+  if (!(field instanceof HTMLInputElement) || !takesName(field) || !hasSize(field)) return null;
+  const tokens = (field.getAttribute('autocomplete') ?? '').toLowerCase().split(/\s+/);
+  if (tokens.includes('username') || tokens.includes('webauthn')) return field;
+  if (!isNameField(field)) return null;
+  const scope: ParentNode = field.form || field.closest('form') || document;
+  const typed = [...scope.querySelectorAll('input, textarea')].filter(
+    (other) =>
+      (other instanceof HTMLTextAreaElement || takesName(other as HTMLInputElement)) && hasSize(other),
+  );
+  return typed.length === 1 ? field : null;
+}
+
+/**
  * The page's sign-in, or null when it has none: the first password field that
  * is shown, and the last field before it (in its form, or the document) that
  * could hold a name.
