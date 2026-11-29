@@ -194,6 +194,7 @@ final class Windows {
         browser.parkedPeeks.values.forEach { $0.tab.close() }
         browser.parkedPeeks = [:]
         browser.siteChat.drop()
+        browser.stopWatchingForSleep()
         if #available(macOS 15.4, *) { ExtensionPanels.shared.drop(windowOf: browser) }
         if Browser.front === browser { Browser.front = all.last }
         if windows.isEmpty, !browser.isPrivate { last = browser }

@@ -31,6 +31,17 @@ extension Browser {
         Self.watchMemory()
     }
 
+    /// The window closed: its idle check and memory watch go with it, or
+    /// they'd wake the app for good after it.
+    func stopWatchingForSleep() {
+        dozing?.invalidate()
+        dozing = nil
+        squeezing?.invalidate()
+        squeezing = nil
+        pressure?.cancel()
+        pressure = nil
+    }
+
     /// Once for the app: when memory gets short (a warning, before it's
     /// critical), what Mote keeps for speed and can make again goes.
     private static var relief: DispatchSourceMemoryPressure?
