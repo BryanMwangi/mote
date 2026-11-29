@@ -149,6 +149,14 @@ final class Windows {
             WindowPlace.forget(closed.record.id)
         }
         closedWindows = []
+        // One never shown has nothing to come back to: it would open, out of
+        // nowhere, at the next launch.
+        for browser in all where browser.window == nil {
+            Session.erase(window: browser.windowID, spaces: browser.spaces.map(\.id))
+            WindowPlace.forget(browser.windowID)
+            windows[browser.windowID] = nil
+            order.removeAll { $0 == browser.windowID }
+        }
         for browser in all { browser.writeSession(now: true) }
         file.saveNow(records)
     }

@@ -20,6 +20,9 @@ struct MoteApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 780)
+        // Links, files and Handoff are the app delegate's (LinkInbox): left to
+        // SwiftUI, each would also open a window of its own, sometimes unseen.
+        .handlesExternalEvents(matching: [])
         .commands {
             MenuBar(visits: AppState.shared.history, prefs: AppState.shared.prefs, profiles: .shared)
         }
