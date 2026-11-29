@@ -237,7 +237,7 @@ enum WindowsMigration {
                 now: true, window: id, space: space,
                 .init(
                     tabs: places.map { saved.tabs[$0] }, active: at[saved.active] ?? 0, splits: splits?.isEmpty == false ? splits : nil,
-                    activeHeld: front?.isHeld == true ? front?.held : nil, heldPages: held))
+                    held: .init(active: front?.isHeld == true ? front?.held : nil, pages: held)))
             Session.write(now: true, space: space, .init(tabs: held, active: 0))
         }
         // It's the first window, on the space it was on.

@@ -566,6 +566,7 @@ final class Browser: NSObject, ObservableObject {
                 if let blank, blank.isBlank { _ = blank.web }
             }
         }
+        restoreChat(Session.read(window: windowID, space: spaceID).chat)
         // Only the active tab, or its split, loads; the rest wait until they are opened.
         active?.wake()
         wakeSplit()
@@ -697,8 +698,29 @@ final class Browser: NSObject, ObservableObject {
             now: now, window: windowID, space: space,
             .init(
                 tabs: kept.compactMap(entry(for:)), active: kept.firstIndex { $0.id == active } ?? 0, splits: savedSplits(kept),
-                activeHeld: front?.held == true ? front?.heldID?.uuidString : nil,
-                heldPages: tabs.filter(\.held).compactMap(entry(for:))))
+                held: .init(
+                    active: front?.held == true ? front?.heldID?.uuidString : nil, pages: tabs.filter(\.held).compactMap(entry(for:))),
+                chat: space == spaceID ? savedChat(front: front) : nil))
+    }
+
+    /// The window's chat sidebar as the tab in front has it, the chat in it
+    /// kept only once it has something in it; nil with neither.
+    private func savedChat(front: Tab?) -> Session.Saved.Chat? {
+        let chat = (front?.pageChat ?? heldChat).flatMap { $0.messages.isEmpty ? nil : $0.id.uuidString }
+        let open = front?.chatOpen == true
+        return open || chat != nil ? .init(open: open ? true : nil, id: chat) : nil
+    }
+
+    /// The window's chat sidebar as it was left, when it's the window's (one
+    /// chat for all tabs, or a site in it): open or not, with its chat. A
+    /// tab's own comes back with the tab.
+    private func restoreChat(_ saved: Session.Saved.Chat?) {
+        guard let saved, prefs.oneChat || !prefs.chatSite.isEmpty else { return }
+        // Held weakly: kept alive here until the tab in front takes it.
+        let chat = saved.id.flatMap(UUID.init(uuidString:)).flatMap(Assistant.shared.reopen)
+        if let chat { heldChat = chat }
+        chatHeld = saved.open == true
+        withExtendedLifetime(chat) { holdChat(from: nil) }
     }
 
     /// A tab as the session keeps it: a page, or a kept chat. Private, bench
@@ -1093,9 +1115,9 @@ final class Browser: NSObject, ObservableObject {
         }
         let loose = made.compactMap(\.self)
         restoreSplits(saved.splits, made)
-        let held = heldTabs(of: space, pages: saved.heldPages ?? [])
+        let held = heldTabs(of: space, pages: saved.held?.pages ?? [])
         let front =
-            held.first { $0.heldID?.uuidString == saved.activeHeld && saved.activeHeld != nil }
+            held.first { $0.heldID?.uuidString == saved.held?.active && saved.held?.active != nil }
             ?? (loose.indices.contains(saved.active) ? loose[saved.active] : loose.first)
         return Parked(tabs: held + loose, active: front?.id)
     }

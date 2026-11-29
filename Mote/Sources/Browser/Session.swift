@@ -45,19 +45,68 @@ enum Session {
         return data
     }
 
+    /// A window's tabs in one space. What belongs to one part of the window
+    /// is an object of its own (`held`, `chat`), every field optional, so
+    /// more can be kept there without changing the rest.
     nonisolated struct Saved: Codable, Sendable {
         var tabs: [Entry]
         var active: Int
         /// Split views, by their tabs' places in `tabs`; nil in older files.
         var splits: [SplitLayout<Int>]? = nil
-        /// A window opened since the main one, with one of the space's
-        /// essentials or pinned tabs in front: its held id. Nil in older files.
-        var activeHeld: String? = nil
-        /// Such a window's own pages in the space's essentials and pinned
-        /// tabs, matched by held id: where it left them. Nil in older files.
-        var heldPages: [Entry]? = nil
+        /// Where the window left the space's essentials and pinned tabs; nil
+        /// in older files and for none.
+        var held: Held? = nil
+        /// The window's chat sidebar; nil in older files and for none.
+        var chat: Chat? = nil
+
+        struct Held: Codable, Sendable {
+            /// One of them in front: its held id.
+            var active: String?
+            /// The window's own pages in them, matched by held id.
+            var pages: [Entry]?
+        }
+
+        struct Chat: Codable, Sendable, Equatable {
+            /// The sidebar was open.
+            var open: Bool?
+            /// The chat in it, a kept chat's id.
+            var id: String?
+        }
 
         static let empty = Saved(tabs: [], active: 0)
+
+        init(tabs: [Entry], active: Int, splits: [SplitLayout<Int>]? = nil, held: Held? = nil, chat: Chat? = nil) {
+            (self.tabs, self.active, self.splits, self.held, self.chat) = (tabs, active, splits, held, chat)
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case tabs, active, splits, held, chat
+            /// Older files kept the held tabs' two fields flat.
+            case activeHeld, heldPages
+        }
+
+        init(from decoder: Decoder) throws {
+            let keys = try decoder.container(keyedBy: CodingKeys.self)
+            tabs = try keys.decode([Entry].self, forKey: .tabs)
+            active = try keys.decode(Int.self, forKey: .active)
+            splits = try keys.decodeIfPresent([SplitLayout<Int>].self, forKey: .splits)
+            chat = try keys.decodeIfPresent(Chat.self, forKey: .chat)
+            held = try keys.decodeIfPresent(Held.self, forKey: .held)
+            if held == nil {
+                let active = try keys.decodeIfPresent(String.self, forKey: .activeHeld)
+                let pages = try keys.decodeIfPresent([Entry].self, forKey: .heldPages)
+                if active != nil || pages != nil { held = Held(active: active, pages: pages) }
+            }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var keys = encoder.container(keyedBy: CodingKeys.self)
+            try keys.encode(tabs, forKey: .tabs)
+            try keys.encode(active, forKey: .active)
+            try keys.encodeIfPresent(splits, forKey: .splits)
+            try keys.encodeIfPresent(held, forKey: .held)
+            try keys.encodeIfPresent(chat, forKey: .chat)
+        }
     }
 
     /// session.json for the first space, session-<id>.json for others.
