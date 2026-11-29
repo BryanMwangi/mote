@@ -54,6 +54,9 @@ type FormMessage =
       rect: { x: number; y: number; w: number; h: number } | null;
       /** A field asking for the person's details (a name, an email, an address). */
       contact: { x: number; y: number; w: number; h: number } | null;
+      /** What that field asks for, and what's typed in it so far. */
+      part?: string;
+      typed?: string;
     }
   | { kind: 'fullscreen'; on: boolean }
   /** A form sent with the person's details in it, for Mote to offer to keep. */
@@ -105,7 +108,7 @@ let hanging = false;
 /**
  * Where the caret is, and the frame of the sign-in field it's in, which the
  * account list hangs from: a sign-in's, or its first step's, the name
- * before the password. Else a contact field's.
+ * before the password. Else a contact field's, with what's typed in it.
  */
 function caret(): void {
   const focused = document.activeElement;
@@ -117,6 +120,10 @@ function caret(): void {
   const contact = part ? fieldFrame(focused!) : null;
   hanging = rect !== null || contact !== null;
   const message: FormMessage = { kind: 'focus', typing: acceptsTyping(focused), rect, contact };
+  if (part && contact) {
+    message.part = part;
+    message.typed = 'value' in focused! ? String((focused as HTMLInputElement).value).slice(0, 100) : '';
+  }
   const said = JSON.stringify(message);
   if (said === reported) return;
   reported = said;
@@ -139,6 +146,20 @@ if (!window.__moteForms) installForms();
 function installForms(): void {
   const typed = new TypedFields();
   document.addEventListener('input', (event) => typed.record(event), true);
+  // Typing in a contact field narrows its cards, or puts them away.
+  let typing = false;
+  document.addEventListener(
+    'input',
+    () => {
+      if (!hanging || typing) return;
+      typing = true;
+      requestAnimationFrame(() => {
+        typing = false;
+        caret();
+      });
+    },
+    true,
+  );
 
   window.__moteForms = {
     unsaved: () => typed.unsaved(),

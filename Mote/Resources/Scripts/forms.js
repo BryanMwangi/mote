@@ -417,14 +417,15 @@
 	/**
 	* Where the caret is, and the frame of the sign-in field it's in, which the
 	* account list hangs from: a sign-in's, or its first step's, the name
-	* before the password. Else a contact field's.
+	* before the password. Else a contact field's, with what's typed in it.
 	*/
 	function caret() {
 		const focused = document.activeElement;
 		const fields = findSignIn();
 		const inSignIn = fields && focused && (focused === fields.user || focused === fields.password) || !!nameStep(focused);
 		const rect = inSignIn && focused ? fieldFrame(focused) : null;
-		const contact = (inSignIn ? null : contactPart(focused)) ? fieldFrame(focused) : null;
+		const part = inSignIn ? null : contactPart(focused);
+		const contact = part ? fieldFrame(focused) : null;
 		hanging = rect !== null || contact !== null;
 		const message = {
 			kind: "focus",
@@ -432,6 +433,10 @@
 			rect,
 			contact
 		};
+		if (part && contact) {
+			message.part = part;
+			message.typed = "value" in focused ? String(focused.value).slice(0, 100) : "";
+		}
 		const said = JSON.stringify(message);
 		if (said === reported) return;
 		reported = said;
@@ -454,6 +459,15 @@
 	function installForms() {
 		const typed = new TypedFields();
 		document.addEventListener("input", (event) => typed.record(event), true);
+		let typing = false;
+		document.addEventListener("input", () => {
+			if (!hanging || typing) return;
+			typing = true;
+			requestAnimationFrame(() => {
+				typing = false;
+				caret();
+			});
+		}, true);
 		window.__moteForms = {
 			unsaved: () => typed.unsaved(),
 			fill: (user, password, menu) => menu ? fillAround(menuField, user, password) !== null : fillSignIn(findSignIn(), user, password) || fillStep(user),

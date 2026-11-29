@@ -56,6 +56,16 @@ public struct ContactCard: Codable, Identifiable, Hashable, Sendable {
     /// What tells it apart in a list, under its name: a postcode, else an email or phone.
     public var summary: String { [postal, email, tel, city].first { !$0.isEmpty } ?? "" }
 
+    /// Whether it fits a field asking for `part` (as the forms script names
+    /// it) that already holds `typed`: nothing typed yet, or the start of what
+    /// the card has for it, or of a word of it.
+    public func fits(_ typed: String, for part: String) -> Bool {
+        let typed = typed.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !typed.isEmpty else { return true }
+        guard let value = parts[part]?.lowercased() else { return false }
+        return value.hasPrefix(typed) || value.split(separator: " ").contains { $0.hasPrefix(typed) }
+    }
+
     /// Worth keeping: a name and something to reach them by or send to.
     public var worthSaving: Bool { !name.isEmpty && !(email.isEmpty && tel.isEmpty && street.isEmpty) }
 

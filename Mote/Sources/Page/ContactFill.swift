@@ -17,6 +17,8 @@ final class ContactFill: ObservableObject {
     struct Offer: Equatable {
         let tab: Tab.ID
         let spot: CGRect
+        /// Those that fit what's typed in the field, likeliest first.
+        let cards: [ContactCard]
     }
 
     /// Details a page was sent with, offered for keeping.
@@ -126,8 +128,9 @@ final class ContactFill: ObservableObject {
 
     // MARK: - Under a field
 
-    /// A contact field in `tab` gained focus at `spot`, or lost it (nil).
-    func focused(_ tab: Tab, at spot: CGRect?) {
+    /// A contact field in `tab` gained focus at `spot`, or lost it (nil):
+    /// the cards that fit what's typed in it, or none, when nothing does.
+    func focused(_ tab: Tab, at spot: CGRect?, part: String? = nil, typed: String = "") {
         hiding?.cancel()
         guard let spot else {
             guard offer?.tab == tab.id else { return }
@@ -140,7 +143,8 @@ final class ContactFill: ObservableObject {
             return
         }
         load()
-        offer = all.isEmpty ? nil : Offer(tab: tab.id, spot: spot)
+        let cards = part.map { part in all.filter { $0.fits(typed, for: part) } } ?? all
+        offer = cards.isEmpty ? nil : Offer(tab: tab.id, spot: spot, cards: cards)
     }
 
     /// A card into the tab's form, as picked.
@@ -197,7 +201,7 @@ struct ContactOfferView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(fill.all.prefix(5)) { card in ContactRow(card: card) { pick(card) } }
+            ForEach(offer.cards.prefix(5)) { card in ContactRow(card: card) { pick(card) } }
             Button(action: manage) {
                 Label("Manage Contacts…", systemImage: "person.text.rectangle")
                     .font(.system(size: 11)).foregroundStyle(Palette.muted)

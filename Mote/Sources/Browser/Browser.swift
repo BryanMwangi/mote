@@ -1618,8 +1618,8 @@ extension Browser: TabOwner {
         logins.fieldFocused(in: tab, at: spot, listing: prefs.fillsPasswords && tab.id == activeID)
     }
 
-    func tab(_ tab: Tab, focusedContactAt spot: CGRect?) {
-        ContactFill.shared.focused(tab, at: prefs.fillsContacts && !tab.shy && tab.id == activeID ? spot : nil)
+    func tab(_ tab: Tab, focusedContactAt spot: CGRect?, part: String?, typed: String) {
+        ContactFill.shared.focused(tab, at: prefs.fillsContacts && !tab.shy && tab.id == activeID ? spot : nil, part: part, typed: typed)
     }
 
     func tab(_ tab: Tab, sentContact parts: [String: String]) {

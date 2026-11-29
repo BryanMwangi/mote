@@ -8,8 +8,9 @@ public enum FormEvent: Equatable, Sendable {
     case settled
     /// Focus moved. `typing` when it is in something editable; `field` is the
     /// focused sign-in field's frame in CSS pixels, if it is one, and
-    /// `contact` a field's asking for the person's details (name, email, address).
-    case focus(typing: Bool, field: CGRect?, contact: CGRect? = nil)
+    /// `contact` a field's asking for the person's details (name, email,
+    /// address), with what it asks for (`part`) and what's `typed` in it so far.
+    case focus(typing: Bool, field: CGRect?, contact: CGRect? = nil, part: String? = nil, typed: String = "")
     /// The page's own word on full screen.
     case fullscreen(Bool)
     /// A menu is opening on the page: on a sign-in field, or elsewhere (nil).
@@ -39,7 +40,8 @@ public enum FormEvent: Equatable, Sendable {
             }
             self = .focus(
                 typing: body["typing"] as? Bool ?? false, field: frame(body["rect"] as? [String: Double]),
-                contact: frame(body["contact"] as? [String: Double]))
+                contact: frame(body["contact"] as? [String: Double]), part: body["part"] as? String,
+                typed: body["typed"] as? String ?? "")
         case "fullscreen":
             self = .fullscreen(body["on"] as? Bool ?? false)
         case "menu":

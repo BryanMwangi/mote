@@ -15,6 +15,17 @@ struct ContactCardTests {
         #expect(card.summary == "00100")
     }
 
+    @Test("A card fits a field while what's typed starts it, or a word of it")
+    func fits() {
+        let card = ContactCard(parts: ["name": "Ana Wanjiru", "email": "ana@x.io"])
+        #expect(card.fits("", for: "email"))
+        #expect(card.fits("AN", for: "email"))
+        #expect(!card.fits("bryan@", for: "email"))
+        #expect(card.fits("wanj", for: "name"))
+        #expect(!card.fits("x", for: "tel"))
+        #expect(card.fits("", for: "tel"))
+    }
+
     @Test("Only a name with something to reach them by is worth saving")
     func worth() {
         #expect(ContactCard(parts: ["name": "Ana", "tel": "0700"]).worthSaving)

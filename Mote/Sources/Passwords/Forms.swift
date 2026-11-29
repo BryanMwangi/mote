@@ -45,11 +45,11 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
             switch event {
             case .sent(let user, let password): tab.sentSignIn(user: user, password: password)
             case .settled: tab.settleSignIn(navigated: false)
-            case .focus(let typing, let field, let contact):
+            case .focus(let typing, let field, let contact, let part, let typed):
                 // Published even when unchanged, which redraws every view on the tab.
                 if tab.typing != typing { tab.typing = typing }
                 tab.fieldFocused(field)
-                tab.contactFocused(contact)
+                tab.contactFocused(contact, part: part, typed: typed)
             // The page's word comes after the web view's (see watchFullscreen).
             case .fullscreen(let on): tab.immersed = on
             case .menu(let field): tab.menuField = field

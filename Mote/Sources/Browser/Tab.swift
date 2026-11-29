@@ -758,9 +758,11 @@ final class Tab: ObservableObject, Identifiable {
     }
 
     /// A field asking for the person's details gained focus at `rect` (CSS pixels), or lost it.
-    func contactFocused(_ rect: CGRect?) {
+    func contactFocused(_ rect: CGRect?, part: String? = nil, typed: String = "") {
         let zoom = built?.pageZoom ?? 1
-        owner?.tab(self, focusedContactAt: rect.map { CGRect(x: $0.minX * zoom, y: $0.minY * zoom, width: $0.width * zoom, height: $0.height * zoom) })
+        owner?.tab(
+            self, focusedContactAt: rect.map { CGRect(x: $0.minX * zoom, y: $0.minY * zoom, width: $0.width * zoom, height: $0.height * zoom) },
+            part: part, typed: typed)
     }
 
     /// Fills the empty contact fields around the focused one from the person's card; `done` hears how many.
