@@ -39,7 +39,9 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
     private var fullscreen: NSKeyValueObservation?
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let event = FormEvent(message.body) else { return }
+        // The forms script is the page's alone: Mote's world reaches into
+        // frames too (blocking's scriptlets), and none of them speaks for a sign-in.
+        guard message.frameInfo.isMainFrame, let event = FormEvent(message.body) else { return }
         MainActor.assumeIsolated {
             guard let tab else { return }
             switch event {
