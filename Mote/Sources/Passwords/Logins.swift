@@ -90,11 +90,18 @@ final class Logins {
     // MARK: - After a sign-in
 
     /// A page submitted a sign-in. Offers to save it unless it is already
-    /// saved (then only its last use is updated).
+    /// saved, for this host or another of the site's, as filled from the
+    /// list (then only its last use is updated).
     func signedIn(host: String, user: String, password: String, clear: Bool) {
         guard !password.isEmpty, !PasswordStore.isNever(host) else { return }
         let known = PasswordStore.logins(for: host)
-        if var same = known.first(where: { $0.user == user && $0.password == password }) {
+        let site = PasswordStore.accounts(matching: host).lazy.compactMap { listed -> Login? in
+            guard listed.host != host, let kept = PasswordStore.password(for: listed) else { return nil }
+            return Login(host: listed.host, user: listed.user, password: kept, clear: listed.clear)
+        }
+        if var same = known.first(where: { $0.isSent(user: user, password: password) })
+            ?? site.first(where: { $0.isSent(user: user, password: password) })
+        {
             same.clear = clear
             PasswordStore.touch(same)
             return

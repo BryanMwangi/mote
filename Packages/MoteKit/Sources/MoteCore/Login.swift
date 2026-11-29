@@ -13,6 +13,14 @@ public struct Login: Identifiable, Equatable, Hashable, Codable, Sendable {
 
     public var id: String { host + "\u{1}" + user }
 
+    /// Whether a sign-in sent as `user` with `password` is this account: the
+    /// same password, and the same name as typed any case or spacing, or no
+    /// name at all (a sign-in asking for the password on a step of its own).
+    public func isSent(user sent: String, password sentPassword: String) -> Bool {
+        let plain = { (name: String) in name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        return password == sentPassword && (plain(sent).isEmpty || plain(sent) == plain(user))
+    }
+
     public init(host: String, user: String, password: String, used: Date? = nil, clear: Bool = false) {
         self.host = host
         self.user = user

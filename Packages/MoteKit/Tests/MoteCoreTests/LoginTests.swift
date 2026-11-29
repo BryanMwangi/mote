@@ -9,6 +9,15 @@ struct LoginTests {
     /// "a.example.com" → "example.com": the last two labels.
     private func site(_ host: String) -> String { host.split(separator: ".").suffix(2).joined(separator: ".") }
 
+    @Test("A sign-in sent is a saved account by its password, and its name in any case, or no name")
+    func sent() {
+        let login = Login(host: "a.io", user: "Ana@X.io", password: "pw")
+        #expect(login.isSent(user: " ana@x.io ", password: "pw"))
+        #expect(login.isSent(user: "", password: "pw"))
+        #expect(!login.isSent(user: "ben@x.io", password: "pw"))
+        #expect(!login.isSent(user: "ana@x.io", password: "other"))
+    }
+
     @Test("Logins for the host and the rest of its site, newest first")
     func matching() {
         let old = Date(timeIntervalSince1970: 1)
