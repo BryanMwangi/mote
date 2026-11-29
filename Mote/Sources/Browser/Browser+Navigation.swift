@@ -220,8 +220,6 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         bringOutQuestion(for: tab)
     }
 
-    /// Where you are, through a private WebKit delegate call: WebKit asks it
-    /// before Core Location, and without it turns every site down.
     /// Files dragged over a page: its drop zones and editable fields may
     /// take them, but WebKit doesn't load one in the tab; PageView opens
     /// those the page doesn't take in new tabs. Links still load where dropped.
@@ -232,13 +230,18 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         return 1 | 2
     }
 
+    /// Where you are, through a private WebKit delegate call: WebKit asks it
+    /// before Core Location, and without it turns every site down. It's
+    /// answered with a `WKPermissionDecision`, not yes or no: 0 is "prompt",
+    /// on which WebKit puts up an alert of its own, so a no must be deny.
     @objc(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:)
     func webView(
         _ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin, initiatedBy frame: WKFrameInfo,
-        decisionHandler: @escaping (Bool) -> Void
+        decisionHandler: @escaping (Int) -> Void
     ) {
-        guard let tab = tab(for: webView), !origin.host.isEmpty else { return decisionHandler(false) }
-        permissions.ask(.location, host: origin.host, tab: tab.id, answer: decisionHandler)
+        let (grant, deny) = (WKPermissionDecision.grant.rawValue, WKPermissionDecision.deny.rawValue)
+        guard let tab = tab(for: webView), !origin.host.isEmpty else { return decisionHandler(deny) }
+        permissions.ask(.location, host: origin.host, tab: tab.id) { decisionHandler($0 ? grant : deny) }
         bringOutQuestion(for: tab)
     }
 
