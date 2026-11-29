@@ -423,13 +423,13 @@ struct SwipeTrack: FillsRoom {
     }
 
     final class Holder: NSView, CAAnimationDelegate {
-        let host: NSHostingView<AnyView>
+        let host: FirstClickHost<AnyView>
         private let swipe: SwipeOffset
         private var watch: AnyCancellable?
 
         init(swipe: SwipeOffset, content: AnyView) {
             self.swipe = swipe
-            host = NSHostingView(rootView: content)
+            host = FirstClickHost(rootView: content)
             super.init(frame: .zero)
             wantsLayer = true
             host.sizingOptions = []

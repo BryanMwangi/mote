@@ -294,6 +294,9 @@ final class ReplyLayout {
 
 /// A reply's text shown, read only and selectable.
 final class ReplyTextView: NSTextView, NSTextViewDelegate {
+    /// One click in a window in back reaches it (see FirstClickHost).
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     var open: (URL) -> Void = { _ in }
     /// What it shows, laid out.
     let reply: ReplyLayout

@@ -143,6 +143,9 @@ struct ChatInput: NSViewRepresentable {
 /// be attached, where a plain one would write their paths. A picture
 /// copied without a file (a screenshot to the clipboard) is saved to one.
 final class FileTakingTextView: NSTextView {
+    /// One click in a window in back reaches it (see FirstClickHost).
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     /// Takes the files; false when they aren't wanted, and go in as text.
     var files: (([URL]) -> Bool)?
 

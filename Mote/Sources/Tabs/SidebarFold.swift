@@ -204,7 +204,7 @@ private struct SlidingPanel: FillsRoom {
         self.content = AnyView(content())
     }
 
-    func makeNSView(context: Context) -> Holder { Holder(NSHostingView(rootView: content), out: out, width: width) }
+    func makeNSView(context: Context) -> Holder { Holder(FirstClickHost(rootView: content), out: out, width: width) }
 
     func updateNSView(_ holder: Holder, context: Context) {
         holder.panel.rootView = content

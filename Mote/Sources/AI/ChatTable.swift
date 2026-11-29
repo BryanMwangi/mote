@@ -266,7 +266,8 @@ struct ChatTable: NSViewRepresentable {
                     .fixedSize(horizontal: false, vertical: true)
                     // A row tells its own height as it changes: a reply growing,
                     // its steps or thoughts opened, the status line.
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { report($0) })
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { report($0) }
+                    .firstClick)
         }
 
         /// The row's hosting controller, made (and measured) the first time it's asked for.

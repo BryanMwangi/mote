@@ -22,8 +22,8 @@ struct NativeSidebar: NSViewControllerRepresentable {
     final class Controller: NSSplitViewController {
         private let browser: Browser
         private let prefs: Preferences
-        private let sidebar: NSHostingController<Side>
-        private let detail: NSHostingController<ChromeDetail>
+        private let sidebar: FirstClickPane<Side>
+        private let detail: FirstClickPane<ChromeDetail>
         let sidebarItem: NSSplitViewItem
         private var collapsed: Bool
         /// A fold is sliding. ⌃⌥S pressed again meanwhile waits for it: when
@@ -39,8 +39,8 @@ struct NativeSidebar: NSViewControllerRepresentable {
         init(browser: Browser, prefs: Preferences) {
             self.browser = browser
             self.prefs = prefs
-            sidebar = NSHostingController(rootView: Side(browser: browser, prefs: prefs))
-            detail = NSHostingController(rootView: ChromeDetail(browser: browser, prefs: prefs))
+            sidebar = FirstClickPane(rootView: Side(browser: browser, prefs: prefs))
+            detail = FirstClickPane(rootView: ChromeDetail(browser: browser, prefs: prefs))
             // A plain split item preserves Mote's shared background; the
             // sidebar factory adds a separate system material behind this pane.
             sidebarItem = NSSplitViewItem(viewController: sidebar)
@@ -50,10 +50,6 @@ struct NativeSidebar: NSViewControllerRepresentable {
             immersed = browser.active?.immersed == true
             collapsed = !prefs.sidebar || browser.folded || immersed
             super.init(nibName: nil, bundle: nil)
-            sidebar.sizingOptions = []
-            sidebar.safeAreaRegions = []
-            detail.sizingOptions = []
-            detail.safeAreaRegions = []
             splitView = DividerlessSplitView()
             splitView.isVertical = true
             sidebarItem.canCollapse = true
