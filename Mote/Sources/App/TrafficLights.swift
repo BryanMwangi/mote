@@ -70,12 +70,36 @@ struct TrafficLights: FillsRoom {
                 Self.frames.setObject(frames.map(NSValue.init(rect:)) as NSArray, forKey: window)
             }
             watchFullScreen(window)
+            holdInPlace(group, in: window)
             group.removeFromSuperview()
             group.autoresizesSubviews = false
             group.autoresizingMask = []
             Self.groups.setObject(group, forKey: window)
             return group
         }
+        /// AppKit still tiles the group and its buttons as the window resizes,
+        /// to where its own title bar had them: whenever it moves them, they
+        /// go back to Mote's place.
+        private static func holdInPlace(_ group: NSView, in window: NSWindow) {
+            let views = [group] + buttons.compactMap { window.standardWindowButton($0) }
+            for view in views {
+                view.postsFrameChangedNotifications = true
+                _ = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: .main) {
+                    [weak window] _ in
+                    MainActor.assumeIsolated {
+                        guard let window else { return }
+                        // Moved while Mote placed the others (AppKit tiles them
+                        // together): once more, after.
+                        if placing { return movedMeanwhile = true }
+                        for host in hosts.allObjects where host.window === window { host.layoutControls() }
+                    }
+                }
+            }
+        }
+        /// Mote is placing them: their frames changing is its own doing.
+        private static var placing = false
+        private static var movedMeanwhile = false
+
         /// Full screen wants the buttons in AppKit's own title bar, which
         /// shows them on hover at the top; they come back on leaving it.
         private static func watchFullScreen(_ window: NSWindow) {
@@ -112,8 +136,22 @@ struct TrafficLights: FillsRoom {
             super.layout()
             layoutControls()
         }
-        private func layoutControls() {
+        fileprivate func layoutControls() {
             guard let window, let group = Self.groups.object(forKey: window), group.superview === self else { return }
+            Self.placing = true
+            Self.movedMeanwhile = false
+            defer {
+                Self.placing = false
+                // AppKit moved one as Mote placed another: placed again, once
+                // it has done, only if it's still out of place.
+                if Self.movedMeanwhile {
+                    Self.movedMeanwhile = false
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, !self.inPlace else { return }
+                        self.layoutControls()
+                    }
+                }
+            }
             Self.titlebars.object(forKey: window)?.isHidden = true
             group.frame = bounds
             let center = ChromeLayout.lights(for: strip ? .strip : .sidebar)
@@ -129,6 +167,16 @@ struct TrafficLights: FillsRoom {
             }
             group.updateTrackingAreas()
         }
+        /// Each button where `layoutControls` puts it.
+        private var inPlace: Bool {
+            guard let window, let group = Self.groups.object(forKey: window), group.frame == bounds else { return false }
+            let center = ChromeLayout.lights(for: strip ? .strip : .sidebar)
+            return Self.buttons.enumerated().allSatisfy { index, type in
+                guard let button = window.standardWindowButton(type) else { return true }
+                return abs(button.frame.midX - (center.x - inset + CGFloat(index) * 20)) < 0.5
+            }
+        }
+
         override func hitTest(_ point: NSPoint) -> NSView? {
             let hit = super.hitTest(point)
             return hit === self ? nil : hit
