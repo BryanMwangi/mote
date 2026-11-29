@@ -254,6 +254,42 @@ private struct SpacePages: View {
     }
 }
 
+/// Which way the selected tab is, scrolled out of sight; nil while it shows.
+@MainActor
+@Observable
+private final class SelectedAway {
+    var edge: VerticalEdge?
+}
+
+/// The button back to the selected tab, at the edge it went out by.
+private struct BackToSelected: View {
+    let away: SelectedAway
+    let go: () -> Void
+
+    var body: some View {
+        VStack {
+            if away.edge == .top { button("arrow.up") }
+            Spacer(minLength: 0)
+            if away.edge == .bottom { button("arrow.down") }
+        }
+        .animation(Motion.quick, value: away.edge)
+    }
+
+    private func button(_ symbol: String) -> some View {
+        Button(action: go) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+                .frame(width: 26, height: 26)
+                .bubble(shadow: 0.1, radius: 8)
+        }
+        .buttonStyle(.plain)
+        .help("Back to the selected tab")
+        .padding(6)
+        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+    }
+}
+
 /// One space's tabs: its essentials, name, pinned tabs and the rest. The
 /// showing space's are live; another's, sliding in during a swipe, are its
 /// parked row, drawn the same way but not to be touched.
@@ -269,8 +305,9 @@ private struct SpacePage: View {
     /// A drag among one folder's tabs, by folder: each folder's rows make
     /// room only for their own.
     @State private var folderDrags: [UUID: ReorderDrag<Tab.ID>] = [:]
-    /// Which way the selected tab is, scrolled out of sight; nil while it shows.
-    @State private var activeAway: VerticalEdge?
+    /// Which way the selected tab is, scrolled out of sight. Read only by
+    /// the button back to it, so its changes mid-scroll redraw that alone.
+    @State private var away = SelectedAway()
     @State private var viewport: CGFloat = 0
     @ObservedObject private var folderStore = FolderStore.shared
     @ObservedObject private var feeds = LiveFeeds.shared
@@ -341,24 +378,11 @@ private struct SpacePage: View {
                         viewport = $0
                     }
                     // The selected tab scrolled out of sight: a way back to it.
-                    .overlay(alignment: activeAway == .top ? .top : .bottom) {
-                        if live, let away = activeAway, let id = active {
-                            Button {
-                                withAnimation(Motion.glide) { scroller.scrollTo(id, anchor: .center) }
-                            } label: {
-                                Image(systemName: away == .top ? "arrow.up" : "arrow.down")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(Palette.ink)
-                                    .frame(width: 26, height: 26)
-                                    .bubble(shadow: 0.1, radius: 8)
-                            }
-                            .buttonStyle(.plain)
-                            .help("Back to the selected tab")
-                            .padding(6)
-                            .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                    .overlay {
+                        if live, let id = active {
+                            BackToSelected(away: away) { withAnimation(Motion.glide) { scroller.scrollTo(id, anchor: .center) } }
                         }
                     }
-                    .animation(Motion.quick, value: activeAway)
                     // Within the space only: a switch moves the page whole,
                     // and the page coming in is already where it was left.
                     .onChange(of: browser.activeID) { old, id in
@@ -528,12 +552,16 @@ private struct SpacePage: View {
             VStack(spacing: Self.gap) {
                 ForEach(Array(loose.enumerated()), id: \.element.id) { index, tab in
                     row(tab)
-                        .onGeometryChange(for: VerticalEdge?.self) { [viewport] proxy in
-                            guard scrolls, tab.id == active else { return nil }
-                            let frame = proxy.frame(in: .named(Self.viewport))
-                            return frame.maxY < 0 ? .top : frame.minY > viewport ? .bottom : nil
-                        } action: { away in
-                            if tab.id == active, activeAway != away { activeAway = away }
+                        // Only the selected row watches where it is as the list scrolls.
+                        .background {
+                            if scrolls, tab.id == active {
+                                Color.clear.onGeometryChange(for: VerticalEdge?.self) { [viewport] proxy in
+                                    let frame = proxy.frame(in: .named(Self.viewport))
+                                    return frame.maxY < 0 ? .top : frame.minY > viewport ? .bottom : nil
+                                } action: { edge in
+                                    if away.edge != edge { away.edge = edge }
+                                }
+                            }
                         }
                         .background { splitBox(at: index, in: loose) }
                         // Places count among the loose tabs, after the essentials and pinned ones.
