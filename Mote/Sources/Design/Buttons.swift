@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// A small icon button that lights up when `on`. Its washes are see-through
@@ -66,20 +67,72 @@ struct Quiet: View {
 }
 
 /// A spinning arc while something loads.
-struct Ring: View {
+///
+/// Turned by Core Animation, in the render server: as a SwiftUI clock it
+/// was drawn again on every frame, and laid the window out with it, which
+/// kept the app at half a core for as long as a tab was loading. A layer's
+/// own turn also stays on its line when the row around it moves.
+struct Ring: NSViewRepresentable {
     var size: CGFloat = 10
 
-    var body: some View {
-        // Turned by the clock, not a repeating animation: one started as its
-        // row was still settling (a chat's rows in their table) took that
-        // movement up too, and drifted off its line. No parent's animations,
-        // on or off, reach it either.
-        TimelineView(.animation) { time in
-            Circle()
-                .trim(from: 0, to: 0.78)
-                .stroke(Palette.muted.opacity(0.7), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
-                .frame(width: size, height: size)
-                .rotationEffect(.degrees(time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.85) / 0.85 * 360))
+    func makeNSView(context: Context) -> Spinner { Spinner() }
+
+    func updateNSView(_ spinner: Spinner, context: Context) { spinner.size = size }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: Spinner, context: Context) -> CGSize? {
+        CGSize(width: size, height: size)
+    }
+
+    final class Spinner: NSView {
+        private let arc = CAShapeLayer()
+        var size: CGFloat = 10 { didSet { if size != oldValue { needsLayout = true } } }
+
+        init() {
+            super.init(frame: .zero)
+            wantsLayer = true
+            arc.fillColor = nil
+            arc.lineWidth = 1.4
+            arc.lineCap = .round
+            arc.strokeEnd = 0.78
+            layer?.addSublayer(arc)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override var intrinsicContentSize: NSSize { NSSize(width: size, height: size) }
+
+        override func layout() {
+            super.layout()
+            let side = min(bounds.width, bounds.height)
+            arc.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+            arc.position = CGPoint(x: bounds.midX, y: bounds.midY)
+            arc.path = CGPath(ellipseIn: arc.bounds.insetBy(dx: 0.7, dy: 0.7), transform: nil)
+        }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            colour()
+        }
+
+        /// The turn is taken off with the layer from the window; put back on its return.
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            colour()
+            guard window != nil, arc.animation(forKey: "turn") == nil else { return }
+            let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+            // Clockwise, as the clock-driven one turned.
+            turn.fromValue = 0
+            turn.toValue = -2 * Double.pi
+            turn.duration = 0.85
+            turn.repeatCount = .infinity
+            arc.add(turn, forKey: "turn")
+        }
+
+        private func colour() {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                arc.strokeColor = Palette.NS.muted.withAlphaComponent(0.7).cgColor
+            }
         }
     }
 }
