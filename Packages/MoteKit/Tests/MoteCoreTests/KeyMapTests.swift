@@ -126,14 +126,14 @@ struct KeyMapTests {
         #expect(command("t", command: false) == nil)
     }
 
-    @Test("Tabs stay Mote's; most other shortcuts go to the page first")
+    @Test("Tabs and closing the window stay Mote's; most other shortcuts go to the page first")
     func pageFirst() {
         func first(_ key: String, shift: Bool = false, picking: Bool = false) -> Bool {
             KeyMap.pageGoesFirst(KeyMap.Press(key: key, code: 0, command: true, shift: shift), picking: picking)
         }
         #expect(!first("t"))
         #expect(!first("w"))
-        #expect(first("w", shift: true))
+        #expect(!first("w", shift: true))
         #expect(!first("n", shift: true))
         #expect(!first("]", shift: true))
         #expect(first("]"))
@@ -142,13 +142,14 @@ struct KeyMapTests {
         #expect(first("l"))
     }
 
-    @Test("The link window keeps with ⌘O and closes with ⌘W or Escape; the rest is the page's")
+    @Test("The link window keeps with ⌘O and closes with ⌘W, ⌘⇧W or Escape; the rest is the page's")
     func linkWindow() {
         #expect(KeyMap.linkWindow(KeyMap.Press(key: "O", code: 31, command: true)) == .keep)
         #expect(KeyMap.linkWindow(KeyMap.Press(key: "w", code: 13, command: true)) == .close)
         #expect(KeyMap.linkWindow(KeyMap.Press(key: "\u{1b}", code: KeyMap.escape)) == .close)
         #expect(KeyMap.linkWindow(KeyMap.Press(key: "\u{1b}", code: KeyMap.escape, shift: true)) == nil)
-        #expect(KeyMap.linkWindow(KeyMap.Press(key: "w", code: 13, command: true, shift: true)) == nil)
+        #expect(KeyMap.linkWindow(KeyMap.Press(key: "w", code: 13, command: true, shift: true)) == .close)
+        #expect(KeyMap.linkWindow(KeyMap.Press(key: "w", code: 13, command: true, option: true)) == nil)
         #expect(KeyMap.linkWindow(KeyMap.Press(key: "o", code: 31)) == nil)
         #expect(KeyMap.linkWindow(KeyMap.Press(key: "t", code: 17, command: true)) == nil)
     }

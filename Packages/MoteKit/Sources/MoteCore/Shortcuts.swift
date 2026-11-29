@@ -72,7 +72,7 @@ public enum ShortcutID: String, CaseIterable, Codable, CodingKeyRepresentable, S
     case newTab, reopenTab, closeTab, closeUnpinned, duplicateTab, unloadTab, nextTab, previousTab, switcher, editAddress, copyAddress,
         copyLinks, pasteAndGo, openFile
     // Windows
-    case newWindow, newPrivateWindow, newPrivateTab
+    case newWindow, newPrivateWindow, newPrivateTab, closeWindow
     // Page
     case back, forward, reload, reloadFromOrigin, reader, find, findNext, findPrevious, print, savePage, screenshot
     case floatVideo, pauseSound, pageChat, askSelection, chatSide, hideElements, hiddenElements, zoomIn, zoomOut, actualSize
@@ -98,7 +98,7 @@ public enum ShortcutID: String, CaseIterable, Codable, CodingKeyRepresentable, S
         case .newTab, .reopenTab, .closeTab, .closeUnpinned, .duplicateTab, .unloadTab, .nextTab, .previousTab, .switcher, .editAddress,
             .copyAddress, .copyLinks, .pasteAndGo, .openFile:
             .tabs
-        case .newWindow, .newPrivateWindow, .newPrivateTab: .windows
+        case .newWindow, .newPrivateWindow, .newPrivateTab, .closeWindow: .windows
         case .back, .forward, .reload, .reloadFromOrigin, .reader, .find, .findNext, .findPrevious, .print, .savePage, .screenshot,
             .floatVideo, .pauseSound, .pageChat, .askSelection, .chatSide, .hideElements, .hiddenElements, .zoomIn, .zoomOut, .actualSize:
             .page
@@ -132,6 +132,7 @@ public enum ShortcutID: String, CaseIterable, Codable, CodingKeyRepresentable, S
         case .newWindow: "New Window"
         case .newPrivateWindow: "New Private Window"
         case .newPrivateTab: "New Private Tab"
+        case .closeWindow: "Close Window"
         case .back: "Back"
         case .forward: "Forward"
         case .reload: "Reload Page"
@@ -203,6 +204,7 @@ public enum ShortcutID: String, CaseIterable, Codable, CodingKeyRepresentable, S
         case .newWindow: [.cmd("n")]
         case .newPrivateWindow: [.cmd("n", shift: true)]
         case .newPrivateTab: [.cmd("n", shift: true, option: true)]
+        case .closeWindow: [.cmd("w", shift: true)]
         case .back: [.cmd("[")]
         case .forward: [.cmd("]")]
         case .reload: [.cmd("r")]
@@ -271,6 +273,7 @@ public enum ShortcutID: String, CaseIterable, Codable, CodingKeyRepresentable, S
         case .copyLinks: .copyLinks
         case .pasteAndGo: .pasteAndGo
         case .newPrivateWindow: .newPrivateWindow
+        case .closeWindow: .closeWindow
         case .back: .back
         case .forward: .forward
         case .reload: .reload

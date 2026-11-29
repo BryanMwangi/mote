@@ -21,7 +21,7 @@ public enum KeyMap {
     }
 
     public enum Command: Equatable, Sendable {
-        case newTab, newPrivateWindow, reopenTab, closeTab, closeUnpinned, duplicateTab
+        case newTab, newPrivateWindow, closeWindow, reopenTab, closeTab, closeUnpinned, duplicateTab
         case nextTab, previousTab
         /// A tab by position; `last` for ⌘9.
         case tab(Int), lastTab
@@ -92,20 +92,21 @@ public enum KeyMap {
 
     /// Shortcuts the page gets to see first, as in Chrome: if it doesn't use
     /// one, WebKit sends it back and Mote takes it then. Opening, closing and
-    /// switching tabs are always Mote's, and so is ⌘Z while picking.
+    /// switching tabs (and closing the window) are always Mote's, and so is ⌘Z while picking.
     public static func pageGoesFirst(_ press: Press, picking: Bool, shortcuts: Shortcuts = Shortcuts()) -> Bool {
         if press.key == "z", picking { return false }
-        let mote: Set<ShortcutID> = [.newTab, .reopenTab, .closeTab, .newPrivateWindow, .nextTab, .previousTab]
+        let mote: Set<ShortcutID> = [.newTab, .reopenTab, .closeTab, .closeWindow, .newPrivateWindow, .nextTab, .previousTab]
         return shortcuts.id(matching: press).map { !mote.contains($0) } ?? true
     }
 
     /// What a key does in the small window for links from other apps: ⌘O
-    /// keeps the page as a tab, Escape and ⌘W close the window, and the rest
+    /// keeps the page as a tab, Escape, ⌘W and ⌘⇧W close the window, and the rest
     /// go to the page.
     public enum LinkWindowKey: Equatable, Sendable { case keep, close }
 
     public static func linkWindow(_ press: Press) -> LinkWindowKey? {
         let plain = !press.command && !press.shift && !press.option && !press.control
+        if press.key == "w", press.command, press.shift, !press.option, !press.control { return .close }
         let commandOnly = press.command && !press.shift && !press.option && !press.control
         if press.code == escape, plain { return .close }
         guard commandOnly else { return nil }

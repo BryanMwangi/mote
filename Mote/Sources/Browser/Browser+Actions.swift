@@ -10,6 +10,7 @@ extension Browser {
         switch command {
         case .newTab: newTab()
         case .newPrivateWindow: Windows.shared.open(private: true)
+        case .closeWindow: window?.performClose(nil)
         // As Safari: a closed window once there's no closed tab left here.
         case .reopenTab: ghosts.isEmpty ? Windows.shared.reopenClosed() : reopen()
         case .closeTab:

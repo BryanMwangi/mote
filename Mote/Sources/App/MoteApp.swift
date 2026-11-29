@@ -98,6 +98,7 @@ private struct MenuBar: Commands {
             Button("Open File…", action: shown { $0.openFile() }).keyboardShortcut(keys(.openFile))
             Divider()
             Button("Close Tab") { if let tab = browser.active { browser.close(tab) } }.keyboardShortcut(keys(.closeTab))
+            Button("Close Window") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut(keys(.closeWindow))
         }
         CommandGroup(replacing: .printItem) {
             Button("Share…", action: browser.share).disabled(blank)
