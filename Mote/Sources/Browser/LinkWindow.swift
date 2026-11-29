@@ -141,13 +141,15 @@ final class LinkWindow: NSObject, NSWindowDelegate {
         guard let browser else { return }
         kept = true
         window.close()
-        // One that keeps nothing goes to a private window.
-        if tab.shy, !browser.isPrivate {
-            let hidden = Windows.shared.open(private: true)
-            let blank = hidden.active
-            hidden.adopt(tab)
-            hidden.activeID = tab.id
-            if let blank, blank.isBlank { hidden.close(blank) }
+        // One that keeps nothing goes to a private window; with the window it
+        // came for closed since, a new one.
+        let closed = Windows.shared.browser(for: browser.windowID) !== browser
+        if (tab.shy && !browser.isPrivate) || closed {
+            let fresh = Windows.shared.open(space: closed ? space ?? browser.spaceID : nil, private: tab.shy)
+            let blank = fresh.active
+            fresh.adopt(tab)
+            fresh.activeID = tab.id
+            if let blank, blank.isBlank { fresh.close(blank) }
             return
         }
         if let space, space != browser.spaceID { browser.switchSpace(to: space) }
