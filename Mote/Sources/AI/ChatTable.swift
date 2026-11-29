@@ -638,6 +638,15 @@ final class ThinScroller: NSScroller {
     /// Keeps it showing while the pointer is over the strip.
     private var showing: Timer?
 
+    /// Taken away under the pointer (the chat closed): it stops showing itself.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window == nil else { return }
+        showing?.invalidate()
+        showing = nil
+        over = false
+    }
+
     override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {}
 
     override func drawKnob() {
