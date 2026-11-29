@@ -21,7 +21,7 @@ struct ChatTable: NSViewRepresentable {
     let raised: UUID?
     /// Room under the last row for what sits over the end (the composer).
     let endRoom: CGFloat
-    @Binding var distance: ScrollDistance
+    let distance: ChatDistance
     /// Bumped by the way down.
     let jumps: Int
     let openURL: OpenURLAction
@@ -80,6 +80,8 @@ struct ChatTable: NSViewRepresentable {
         private var conversation: ObjectIdentifier?
         /// Keeping to the end as the reply grows; scrolling up by hand lets go.
         private var pinned = true
+        /// The zone last told to the chat.
+        private var told = ScrollDistance.end
         private var live = false
         private var lastY: CGFloat = 0
         private var watching: [NSObjectProtocol] = []
@@ -493,7 +495,11 @@ struct ChatTable: NSViewRepresentable {
             guard let parent else { return }
             let clip = scroll.contentView
             let zone = ScrollDistance(below: endY - clip.bounds.origin.y, view: clip.bounds.height)
-            if zone != parent.distance { DispatchQueue.main.async { parent.distance = zone } }
+            // Against the last one told, not the chat's: reading that here
+            // would draw the table again each time it changes.
+            guard zone != told else { return }
+            told = zone
+            DispatchQueue.main.async { parent.distance.zone = zone }
         }
 
         private var taking: Task<Void, Never>?

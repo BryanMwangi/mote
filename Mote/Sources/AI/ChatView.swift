@@ -40,8 +40,9 @@ struct ChatView<Accessory: View, Start: View>: View {
     /// /usage: what the chat has spent, over the composer until closed.
     @State private var showsUsage = false
     /// How far the end of the conversation is below the view: only which
-    /// zone, so scrolling changes it a few times rather than every frame.
-    @State private var distance = ScrollDistance.end
+    /// zone, so scrolling changes it a few times rather than every frame,
+    /// and read by the way down alone, so the chat isn't drawn again mid-scroll.
+    @State private var distance = ChatDistance()
     /// Bumped by the way down, for the transcript to go there.
     @State private var jumps = 0
     /// Where a file waiting in the composer and the same file sent meet, so it moves between them.
@@ -57,14 +58,12 @@ struct ChatView<Accessory: View, Start: View>: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             TranscriptTable(
-                browser: browser, conversation: conversation, rows: rows, endRoom: overEnd + 32, distance: $distance, jumps: jumps,
+                browser: browser, conversation: conversation, rows: rows, endRoom: overEnd + 32, distance: distance, jumps: jumps,
                 retry: retry, start: start)
 
-                VStack(spacing: 10) {
-                    if distance.offersWayDown {
-                        JumpDown { jumps += 1 }
-                        .transition(.scale(scale: 0.8).combined(with: .opacity))
-                    }
+                // The way down brings its own gap: none while it's away.
+                VStack(spacing: 0) {
+                    WayDown(distance: distance) { jumps += 1 }
                     VStack(spacing: 10) {
                         if showsUsage { UsageCard(conversation: conversation) { showsUsage = false }.frame(maxWidth: Self.column) }
                         accessory()
@@ -102,7 +101,6 @@ struct ChatView<Accessory: View, Start: View>: View {
                     .frame(height: overEnd + 46)
                     .allowsHitTesting(false)
                 }
-                .animation(Motion.quick, value: distance.offersWayDown)
         }
         .background(ground)
         // Files dropped anywhere on the chat are attached to the next message.
@@ -216,7 +214,7 @@ private struct TranscriptTable<Start: View>: View {
     let conversation: Conversation
     let rows: ChatRows
     let endRoom: CGFloat
-    @Binding var distance: ScrollDistance
+    let distance: ChatDistance
     let jumps: Int
     let retry: () -> Void
     /// What stands in for a conversation not yet begun.
@@ -233,7 +231,7 @@ private struct TranscriptTable<Start: View>: View {
         } else {
             ChatTable(
                 browser: browser, conversation: conversation, rows: rows, messages: messages, busy: conversation.busy,
-                summarised: conversation.summarised, summary: conversation.summary, raised: rows.raised, endRoom: endRoom, distance: $distance,
+                summarised: conversation.summarised, summary: conversation.summary, raised: rows.raised, endRoom: endRoom, distance: distance,
                 jumps: jumps, openURL: openURL, retry: retry)
         }
     }
@@ -796,6 +794,29 @@ private struct Failure: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.wash.opacity(0.55), in: Rounded.card)
         .overlay(Rounded.card.strokeBorder(Palette.hairline))
+    }
+}
+
+/// How far the end of the conversation is below the view, kept apart from
+/// the chat: only the way down reads it.
+@MainActor
+@Observable
+final class ChatDistance {
+    var zone = ScrollDistance.end
+}
+
+/// The way down, when the end is far enough below; it animates itself.
+private struct WayDown: View {
+    let distance: ChatDistance
+    let act: () -> Void
+
+    var body: some View {
+        VStack {
+            if distance.zone.offersWayDown {
+                JumpDown(act: act).padding(.bottom, 10).transition(.scale(scale: 0.8).combined(with: .opacity))
+            }
+        }
+        .animation(Motion.quick, value: distance.zone.offersWayDown)
     }
 }
 
