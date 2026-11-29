@@ -180,9 +180,6 @@ private struct FeatureFlagsView: View {
             .listStyle(.bordered(alternatesRowBackgrounds: true))
             .overlay { if shown.isEmpty { Text("No feature flag matches.").foregroundStyle(.secondary) } }
             HStack {
-                Text("Changes apply to pages opened or reloaded after them.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
                 Spacer()
                 Button("Reset Feature Flags", action: flags.reset).disabled(flags.changed.isEmpty)
             }
