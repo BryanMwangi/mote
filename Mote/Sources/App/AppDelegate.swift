@@ -167,7 +167,9 @@ enum LinkInbox {
         } else {
             _ = NSApp.delegate?.applicationOpenUntitledFile?(NSApp)
         }
-        NSApp.activate()
+        // A link from another app is meant to come forward: the plain request
+        // is turned down when the app that sent it doesn't step aside.
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     private static func browserWindow() -> NSWindow? {

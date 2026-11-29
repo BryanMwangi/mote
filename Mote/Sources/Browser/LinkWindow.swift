@@ -51,7 +51,9 @@ final class LinkWindow: NSObject, NSWindowDelegate {
         little.window.center()
         guard front else { return }
         little.window.makeKeyAndOrderFront(nil)
-        NSApp.activate()
+        // A link from another app is meant to come forward: the plain request
+        // is turned down when the app that sent it doesn't step aside.
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     /// A pop-up's window for `tab`, whose page WebKit is about to load: the
