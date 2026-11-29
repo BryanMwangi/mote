@@ -136,6 +136,7 @@ struct ChatTable: NSViewRepresentable {
         func letGo() {
             var left = Array(hosts.values)
             hosts = [:]
+            MarkdownView.forget()
             func next() {
                 guard !left.isEmpty else { return }
                 left.removeLast(min(8, left.count))

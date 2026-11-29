@@ -28,6 +28,17 @@ struct MarkdownView: View, Equatable {
     /// Other text parsed, so drawing it again doesn't parse it again.
     @MainActor private static var parsed: [String: [Markdown.Block]] = [:]
 
+    /// A chat put away, or memory short: what was kept for drawing its text
+    /// goes, parsed and styled and laid out, which a long chat had made
+    /// hundreds of megabytes of, kept for as long as Mote ran. The next
+    /// chat makes its own again.
+    @MainActor static func forget() {
+        streams = [:]
+        parsed = [:]
+        styled = [:]
+        ReplyLayout.forget()
+    }
+
     @MainActor private static func blocks(of text: String, reply: UUID?) -> [Markdown.Block] {
         if let reply {
             var stream = streams[reply] ?? Markdown.Stream()
@@ -227,6 +238,8 @@ final class ReplyLayout {
 
     /// Measuring layouts by reply and run, a few hundred at most.
     private static var measuring: [String: ReplyLayout] = [:]
+
+    static func forget() { measuring = [:] }
 
     static func kept(_ key: String?) -> ReplyLayout {
         guard let key else { return ReplyLayout() }

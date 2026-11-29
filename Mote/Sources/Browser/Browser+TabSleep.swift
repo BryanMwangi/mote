@@ -60,6 +60,7 @@ extension Browser {
     /// left to sleep as they do (critical pressure, idle time).
     static func relieve() {
         MozillaTranslation.shared.rest()
+        MarkdownView.forget()
         for browser in Windows.shared.all {
             if !browser.chatting { browser.siteChat.drop() }
             browser.parkedPeeks.values.forEach { $0.tab.close() }
