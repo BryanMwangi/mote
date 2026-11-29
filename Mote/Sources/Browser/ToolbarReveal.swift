@@ -41,6 +41,9 @@ struct ToolbarReveal: View {
                 browser.toolbarRevealed = false
                 watch()
             }
+            .onChange(of: browser.toolbarRevealed) { pointer.refresh() }
+            .onChange(of: browser.field.offers.isEmpty) { pointer.refresh() }
+            .onChange(of: browser.folded) { pointer.refresh() }
             // Editing ended: where the pointer is now decides, without
             // waiting for it to move.
             .onChange(of: browser.editingInBar) { _, editing in
@@ -48,7 +51,19 @@ struct ToolbarReveal: View {
             }
     }
 
+    /// Listened for only along the card's top edge, and while the toolbar
+    /// is out, over the room it takes (its suggestions below it too).
     private func watch() {
+        pointer.regions = { [browser, prefs] in
+            guard let window = pointer.window else { return [] }
+            let size = window.frame.size
+            let card = browser.layout(in: size).card
+            let slack = prefs.sidebar || browser.folded ? ChromeLayout.gap + 1 : 1
+            let reach = browser.toolbarRevealed ? ChromeLayout.toolbar + (browser.field.offers.isEmpty ? 0 : 400) : EdgeReveal.edge
+            // From the window's top down past the card's top edge.
+            let depth = min(size.height, card.minY + reach + slack)
+            return [NSRect(x: card.minX, y: size.height - depth, width: card.width, height: depth)]
+        }
         watching ? pointer.start { follow() } : pointer.stop()
     }
 

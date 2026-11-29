@@ -77,6 +77,9 @@ struct SidebarFold: View {
         .onChange(of: browser.editingTab) { _, editing in
             if editing == nil, !inside, browser.peeking { hide() }
         }
+        // What the pointer is listened for over: out, or which edge.
+        .onChange(of: [browser.peeking, prefs.sidebar, prefs.sideRight]) { pointer.refresh() }
+        .onChange(of: prefs.sideWidth) { pointer.refresh() }
     }
 
     /// The sidebar as a floating panel: the frame's colour, rounded, outlined,
@@ -108,8 +111,19 @@ struct SidebarFold: View {
             }
     }
 
-    /// The pointer is watched only while folded.
+    /// The pointer is watched only while folded, and only at the sidebar's
+    /// edge (or the top, for the strip); out, over the room the tabs take.
     private func watch() {
+        pointer.regions = { [browser, prefs] in
+            guard let window = pointer.window else { return [] }
+            let size = window.frame.size
+            if prefs.sidebar {
+                let reach = browser.peeking ? prefs.sideWidth + ChromeLayout.gap + ResizeGrip.width : EdgeReveal.edge
+                return [NSRect(x: prefs.sideRight ? size.width - reach : 0, y: 0, width: reach, height: size.height)]
+            }
+            let reach = browser.peeking ? ChromeLayout.strip : EdgeReveal.edge
+            return [NSRect(x: 0, y: size.height - reach, width: size.width, height: reach)]
+        }
         folding ? pointer.start { follow() } : pointer.stop()
     }
 
@@ -325,56 +339,111 @@ final class PeekTimers {
     }
 }
 
-/// Pointer moves while folded, from other apps too, so the edge works when
-/// another app is in front.
+/// The pointer at an edge of the window, with another app in front too: a
+/// thin band along that edge (the sidebar's side, or the top), and while
+/// what it brings out is out, the room it takes, so leaving says so. Each a
+/// tracking area that's always active: moves anywhere else, over the page or
+/// over other apps, never reach Mote. Listening for every move on the Mac
+/// woke it at the mouse's rate, a quarter of a core and more.
 @MainActor
 final class PointerWatch {
     weak var window: NSWindow?
-    private var monitors: [Any] = []
-    /// Watches running, by window: the sidebar's and the toolbar's.
-    private static var watching: [ObjectIdentifier: Int] = [:]
-    /// Each window's own `acceptsMouseMovedEvents`, put back when the last
-    /// watch on it stops.
-    private static var accepted: [ObjectIdentifier: Bool] = [:]
+    /// Where to listen, in the window's points from its bottom left; asked
+    /// again on `refresh()` and as the window resizes.
+    var regions: @MainActor () -> [NSRect] = { [] }
+    private var moved: (@MainActor () -> Void)?
+    private var drags: Any?
+    private var resizing: NSObjectProtocol?
+    private var areas: [NSTrackingArea] = []
+    private weak var holder: NSView?
+    private var laid: [NSRect] = []
+    private let mover = Mover()
+    private var pending = false
+    /// Looks again after the pointer left the window, a few times: it may be
+    /// just past the edge, where the tabs stay a moment (EdgeReveal.slop).
+    private var lookingAgain: Task<Void, Never>?
+
+    /// Hears the areas' moves, entries and exits.
+    private final class Mover: NSResponder {
+        var heard: (_ left: Bool) -> Void = { _ in }
+        override func mouseMoved(with event: NSEvent) { heard(false) }
+        override func mouseEntered(with event: NSEvent) { heard(false) }
+        override func mouseExited(with event: NSEvent) { heard(true) }
+    }
 
     func start(_ moved: @escaping @MainActor () -> Void) {
-        guard monitors.isEmpty, let window else { return }
-        // Moves over the whole window, while watching.
-        let key = ObjectIdentifier(window)
-        if Self.watching[key, default: 0] == 0 { Self.accepted[key] = window.acceptsMouseMovedEvents }
-        Self.watching[key, default: 0] += 1
-        window.acceptsMouseMovedEvents = true
-        let kinds: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
-        // Once per turn of the run loop, however many moves came in it: a fast
-        // mouse reports up to a thousand times a second, and the pointer is
-        // read afresh anyway.
-        let coalesced = { [weak self] in
-            guard let self, !pending else { return }
-            pending = true
-            DispatchQueue.main.async { [weak self] in
-                self?.pending = false
-                moved()
-            }
+        guard self.moved == nil, let window else { return }
+        self.moved = moved
+        mover.heard = { [weak self] left in MainActor.assumeIsolated { self?.heard(left: left) } }
+        // A tab carried to the edge: drags in Mote's own windows.
+        drags = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDragged) { [weak self] event in
+            MainActor.assumeIsolated { self?.heard(left: false) }
+            return event
         }
-        monitors = [
-            NSEvent.addLocalMonitorForEvents(matching: kinds) { event in
-                MainActor.assumeIsolated { coalesced() }
-                return event
-            } as Any,
-            NSEvent.addGlobalMonitorForEvents(matching: kinds) { _ in MainActor.assumeIsolated { coalesced() } } as Any,
-        ]
+        resizing = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) {
+            [weak self] _ in MainActor.assumeIsolated { self?.refresh() }
+        }
+        refresh()
     }
-    private var pending = false
 
     func stop() {
-        guard !monitors.isEmpty else { return }
-        monitors.forEach(NSEvent.removeMonitor)
-        monitors = []
-        guard let window else { return }
-        let key = ObjectIdentifier(window)
-        Self.watching[key, default: 1] -= 1
-        if Self.watching[key] == 0, let accepted = Self.accepted.removeValue(forKey: key) {
-            window.acceptsMouseMovedEvents = accepted
+        guard moved != nil else { return }
+        moved = nil
+        if let drags { NSEvent.removeMonitor(drags) }
+        drags = nil
+        if let resizing { NotificationCenter.default.removeObserver(resizing) }
+        resizing = nil
+        lookingAgain?.cancel()
+        lay([])
+    }
+
+    /// What's out from the edge changed, or the window: the areas follow.
+    func refresh() {
+        guard moved != nil else { return }
+        lay(regions())
+    }
+
+    /// Only the areas that changed come and go: one taken off and put back
+    /// under the pointer is entered again, which would say the pointer moved.
+    private func lay(_ rects: [NSRect]) {
+        guard rects != laid else { return }
+        laid = rects
+        // The window's frame view: the whole window, title bar and all.
+        guard let view = window?.contentView?.superview else { return }
+        if holder !== view {
+            areas.forEach { holder?.removeTrackingArea($0) }
+            areas = []
+            holder = view
+        }
+        for gone in areas where !rects.contains(gone.rect) { view.removeTrackingArea(gone) }
+        areas.removeAll { !rects.contains($0.rect) }
+        for rect in rects where !areas.contains(where: { $0.rect == rect }) {
+            let area = NSTrackingArea(rect: rect, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways], owner: mover)
+            view.addTrackingArea(area)
+            areas.append(area)
+        }
+    }
+
+    /// Once per turn of the run loop, however many moves came in it.
+    private func heard(left: Bool) {
+        lookingAgain?.cancel()
+        if left, let window, !window.frame.contains(NSEvent.mouseLocation) { lookAgainSoon() }
+        guard !pending else { return }
+        pending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            pending = false
+            moved?()
+        }
+    }
+
+    private func lookAgainSoon() {
+        lookingAgain = Task { [weak self] in
+            for _ in 0..<8 {
+                try? await Task.sleep(for: .seconds(0.25))
+                guard !Task.isCancelled, let self, let window, !window.frame.contains(NSEvent.mouseLocation) else { return }
+                moved?()
+            }
         }
     }
 }
