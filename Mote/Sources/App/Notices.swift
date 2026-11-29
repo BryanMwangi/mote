@@ -29,6 +29,8 @@ struct Notices: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        // The messages rise above what's here, never over it.
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { browser.announcer.lift($0) }
         .padding(.bottom, 30)
         .animation(Motion.settle, value: browser.pickingElement)
         .animation(Motion.settle, value: browser.logins.offer)
@@ -43,6 +45,16 @@ struct Notices: View {
 @MainActor
 final class Announcer: ObservableObject {
     @Published var showing: Announcement?
+    /// The card's view, told straight of the notices under it.
+    fileprivate weak var holder: Toast.Holder?
+    /// How tall the notices are (a save question, an offer): messages stack above them.
+    fileprivate private(set) var below: CGFloat = 0
+
+    func lift(_ height: CGFloat) {
+        guard abs(height - below) > 0.5 else { return }
+        below = height
+        holder?.restack()
+    }
 }
 
 /// The message showing, in a view of its own over the window's foot.
@@ -50,7 +62,12 @@ struct Toast: FillsRoom {
     @ObservedObject var announcer: Announcer
     let browser: Browser
 
-    func makeNSView(context: Context) -> Holder { Holder() }
+    func makeNSView(context: Context) -> Holder {
+        let holder = Holder()
+        holder.announcer = announcer
+        announcer.holder = holder
+        return holder
+    }
 
     func updateNSView(_ holder: Holder, context: Context) {
         holder.show(announcer.showing.map { AnyView(AnnouncementCard(message: $0, browser: browser)) }, saying: announcer.showing?.text)
@@ -63,6 +80,9 @@ struct Toast: FillsRoom {
         private static let margin: CGFloat = 40
         private static let foot: CGFloat = 30
         private static let rise: CGFloat = 14
+        /// Between the card and the notices under it.
+        private static let gap: CGFloat = 8
+        fileprivate weak var announcer: Announcer?
 
         override var isFlipped: Bool { true }
 
@@ -81,9 +101,25 @@ struct Toast: FillsRoom {
 
         private func place(_ host: NSHostingController<AnyView>) -> NSRect {
             let size = host.sizeThatFits(in: CGSize(width: min(bounds.width, 460) + Self.margin * 2, height: 10_000))
+            let below = announcer?.below ?? 0
+            let foot = Self.foot + (below > 0 ? below + Self.gap : 0)
             return NSRect(
-                x: (bounds.width - size.width) / 2, y: bounds.height - Self.foot - size.height + Self.margin, width: size.width,
+                x: (bounds.width - size.width) / 2, y: bounds.height - foot - size.height + Self.margin, width: size.width,
                 height: size.height)
+        }
+
+        /// The notices under the card came, went or changed: it moves with them.
+        func restack() {
+            guard let host, host.view.alphaValue > 0 else { return }
+            settle(host.view, at: place(host))
+        }
+
+        private func settle(_ card: NSView, at target: NSRect) {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.25
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.85, 0.25, 1)
+                card.animator().frame = target
+            }
         }
 
         /// The message showing, to tell the same one said again.
@@ -99,9 +135,9 @@ struct Toast: FillsRoom {
             let card = host.view
             let target = place(host)
             guard fresh, window != nil else {
-                card.frame = target
-                // The same message again pops the card that's up.
-                if again { spring(card, from: 1.06) }
+                // Another message takes the card's place smoothly; the same
+                // one again gives it a small bump.
+                if again { spring(card, from: 1.03) } else { settle(card, at: target) }
                 return
             }
             card.alphaValue = 0
@@ -123,7 +159,8 @@ struct Toast: FillsRoom {
             var start = CATransform3DMakeTranslation(middle.x, middle.y, 0)
             start = CATransform3DScale(start, scale, scale, 1)
             start = CATransform3DTranslate(start, -middle.x, -middle.y, 0)
-            let spring = CASpringAnimation(perceptualDuration: 0.5, bounce: 0.2)
+            // No bounce: it settles, it doesn't wobble.
+            let spring = CASpringAnimation(perceptualDuration: 0.35, bounce: 0)
             spring.keyPath = "transform"
             spring.fromValue = NSValue(caTransform3D: start)
             spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
@@ -230,6 +267,8 @@ private struct AnnouncementCard: View {
         .padding(.vertical, slim ? 10 : 12)
         .padding(.leading, message.symbol == nil ? 16 : 12)
         .padding(.trailing, message.action == nil ? 16 : 12)
+        // One size for every short line, a symbol's card a step up.
+        .frame(minWidth: 160, minHeight: slim ? 40 : 56)
     }
 }
 
