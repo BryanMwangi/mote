@@ -264,6 +264,7 @@ final class Tab: ObservableObject, Identifiable {
         // Here rather than in Web.configuration: a configuration can come from an
         // opener or an extension, or be made long before its page.
         FrameRate.apply(to: configuration.preferences)
+        FeatureFlags.apply(to: configuration.preferences)
         let web = PageView(frame: .zero, configuration: configuration)
         web.onPageColor = { [weak self] color in
             if self?.pageColor != color { self?.pageColor = color }
