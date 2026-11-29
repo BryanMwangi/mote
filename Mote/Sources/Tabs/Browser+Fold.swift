@@ -17,7 +17,10 @@ extension Browser {
     func peek(_ out: Bool) {
         let interval = switching.beginInterval("Peek")
         defer { switching.endInterval("Peek", interval) }
-        slidingFold { peeking = out }
+        // The floating sidebar slides by Core Animation (SlidingPanel): around
+        // it, a SwiftUI animation laid out the whole window on every frame of
+        // every peek. The strip has no such slide of its own.
+        if prefs.sidebar { peeking = out } else { slidingFold { peeking = out } }
     }
 
     /// Overlay peeks, the top tab strip and page chat use SwiftUI; the docked
