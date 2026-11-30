@@ -353,7 +353,7 @@ final class PointerWatch {
     var regions: @MainActor () -> [NSRect] = { [] }
     private var moved: (@MainActor () -> Void)?
     private var drags: Any?
-    private var resizing: NSObjectProtocol?
+    private var resizing: [NSObjectProtocol] = []
     private var areas: [NSTrackingArea] = []
     private weak var holder: NSView?
     private var laid: [NSRect] = []
@@ -380,8 +380,9 @@ final class PointerWatch {
             MainActor.assumeIsolated { self?.heard(left: false) }
             return event
         }
-        resizing = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) {
-            [weak self] _ in MainActor.assumeIsolated { self?.refresh() }
+        let center = NotificationCenter.default
+        resizing = [NSWindow.didResizeNotification, NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification].map { name in
+            center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
         }
         refresh()
     }
@@ -391,8 +392,8 @@ final class PointerWatch {
         moved = nil
         if let drags { NSEvent.removeMonitor(drags) }
         drags = nil
-        if let resizing { NotificationCenter.default.removeObserver(resizing) }
-        resizing = nil
+        resizing.forEach(NotificationCenter.default.removeObserver)
+        resizing = []
         lookingAgain?.cancel()
         lay([])
     }
@@ -406,10 +407,15 @@ final class PointerWatch {
     /// Only the areas that changed come and go: one taken off and put back
     /// under the pointer is entered again, which would say the pointer moved.
     private func lay(_ rects: [NSRect]) {
-        guard rects != laid else { return }
-        laid = rects
         // The window's frame view: the whole window, title bar and all.
-        guard let view = window?.contentView?.superview else { return }
+        let view = window?.contentView?.superview
+        // AppKit sets that view's own areas afresh now and then, and ours may
+        // go with them: put back what's gone, or the edge stops listening.
+        let lost = areas.contains { area in view?.trackingAreas.contains(area) != true }
+        guard rects != laid || lost else { return }
+        if lost { areas = [] }
+        laid = rects
+        guard let view else { return }
         if holder !== view {
             areas.forEach { holder?.removeTrackingArea($0) }
             areas = []
