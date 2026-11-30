@@ -202,8 +202,10 @@ final class MenuPanel: NSObject, NSPopoverDelegate {
         panel.hasShadow = true
         panel.level = .popUpMenu
         panel.isReleasedWhenClosed = false
-        // Hidden by AppKit as soon as Mote stops being the active app.
-        panel.hidesOnDeactivate = true
+        // Hidden by AppKit as soon as Mote stops being the active app; not a
+        // hover picture (a folder's tabs), which shows over a window in back
+        // as a tab's picture does.
+        panel.hidesOnDeactivate = !plain
         panel.appearance = window.effectiveAppearance
         panel.contentView = host
         panel.onEscape = { [weak self] in self?.dismiss() }
@@ -212,10 +214,16 @@ final class MenuPanel: NSObject, NSPopoverDelegate {
         self.panel = panel
         self.host = host
         place()
-        if keyboard { panel.makeKeyAndOrderFront(nil) } else { panel.orderFront(nil) }
+        if keyboard {
+            panel.makeKeyAndOrderFront(nil)
+        } else if plain {
+            panel.orderFrontRegardless()
+        } else {
+            panel.orderFront(nil)
+        }
 
         Self.open += 1
-        watch(window)
+        watch(window, hover: plain)
     }
 
     /// Sizes the panel to its content, beside the control.
@@ -260,7 +268,9 @@ final class MenuPanel: NSObject, NSPopoverDelegate {
         close()
     }
 
-    private func watch(_ window: NSWindow) {
+    /// `hover`: a hover picture, which goes when the pointer leaves, not
+    /// when Mote stops being the active app.
+    private func watch(_ window: NSWindow, hover: Bool = false) {
         let mouseDowns: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         if let local = NSEvent.addLocalMonitorForEvents(
             matching: mouseDowns,
@@ -286,11 +296,8 @@ final class MenuPanel: NSObject, NSPopoverDelegate {
             monitors.append(global)
         }
         let center = NotificationCenter.default
-        for (name, object) in [
-            (NSApplication.didResignActiveNotification, nil as AnyObject?),
-            (NSWindow.willCloseNotification, window),
-            (NSWindow.didMoveNotification, window),
-        ] {
+        let leaving: [(Notification.Name, AnyObject?)] = [(NSWindow.willCloseNotification, window), (NSWindow.didMoveNotification, window)]
+        for (name, object) in (hover ? [] : [(NSApplication.didResignActiveNotification, nil as AnyObject?)]) + leaving {
             observers.append(
                 center.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.dismiss() }
