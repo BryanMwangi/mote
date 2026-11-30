@@ -14,8 +14,27 @@ extension Bench {
             "bookmark": Self.bookmark, "menu": Self.menu,
             "menubar": Self.menuBar, "pull": Self.pull, "resize": Self.resize, "move": Self.move,
             "tabdrag": Self.tabDrag,
-            "pagedrag": Self.pageDrag,
+            "pagedrag": Self.pageDrag, "wiggle": Self.wiggle,
         ]
+    }
+
+    /// The pointer going round over the window's page at 120 Hz, through the
+    /// app's event queue as a hand's moves come: what moving it costs.
+    private static func wiggle(_ call: BenchCall) {
+        guard call.testRun("it would move the pointer in your browser"), let window = call.browser.window else { return }
+        let seconds = min(20, max(1, call.request.double("seconds") ?? 5))
+        let middle = NSPoint(x: window.frame.width * 0.6, y: window.frame.height * 0.5)
+        let start = CACurrentMediaTime()
+        var moves = 0
+        func step() {
+            let t = CACurrentMediaTime() - start
+            guard t < seconds else { return call.answer(["moves": moves]) }
+            let point = NSPoint(x: middle.x + 200 * cos(t * 6), y: middle.y + 150 * sin(t * 6))
+            BenchInput.mouse(.mouseMoved, at: point, in: window).map { NSApp.postEvent($0, atStart: false) }
+            moves += 1
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 120) { step() }
+        }
+        step()
     }
 
     /// A key on the whole app, through its event queue, so app shortcuts see
