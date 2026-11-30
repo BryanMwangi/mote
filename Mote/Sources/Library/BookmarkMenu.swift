@@ -8,7 +8,8 @@ import MoteCore
 /// SwiftUI's own delegate rebuilds the menu each time it opens and would
 /// drop added items, so it is wrapped by a relay that adds the bookmarks
 /// after it. SwiftUI puts its delegate back when it updates the menu bar,
-/// so the relay is put in again whenever that may have happened.
+/// so the relay is put in again as the menu bar opens: once then, not after
+/// every event (every pointer move), as it was.
 @MainActor
 final class BookmarkMenu: NSObject, NSMenuDelegate {
     static let shared = BookmarkMenu()
@@ -36,9 +37,6 @@ final class BookmarkMenu: NSObject, NSMenuDelegate {
         relay.ownTag = Self.tag
         let center = NotificationCenter.default
         observers = [
-            center.addObserver(forName: NSApplication.didUpdateNotification, object: nil, queue: nil) { [weak self] _ in
-                MainActor.assumeIsolated { self?.wrap() }
-            },
             center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { [weak self] note in
                 let tracked = (note.object as? NSMenu).map(ObjectIdentifier.init)
                 MainActor.assumeIsolated {
@@ -219,10 +217,7 @@ final class MenuBarAdditions {
         guard observers.isEmpty else { return }
         let center = NotificationCenter.default
         observers = [
-            center.addObserver(forName: NSApplication.didUpdateNotification, object: nil, queue: nil) { [weak self] _ in
-                MainActor.assumeIsolated { self?.wrap() }
-            },
-            // And as the menu bar opens, after SwiftUI's last word.
+            // As the menu bar opens, after SwiftUI's last word: the only time it counts.
             center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { [weak self] note in
                 let tracked = (note.object as? NSMenu).map(ObjectIdentifier.init)
                 MainActor.assumeIsolated {
