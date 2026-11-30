@@ -49,7 +49,7 @@ COMMANDS = {
     "tabdrag": ("id distance:float [ms:float]", "test run: drag tab ID DISTANCE points along the strip or sidebar over MS, then let go"),
     "pagedrag": ("id x:float y:float [ms:float]", "test run: drag tab ID from its list onto the page to X, Y (from the window's top left) and let go: the split it makes"),
     "move": ("x:float y:float", "test run: the window's top left at X, Y on the main screen, not brought forward"),
-    "wiggle": ("[seconds:float]", "test run: the pointer going round over the page at 120 Hz for SECONDS (5): for what moving it costs"),
+    "wiggle": ("[seconds:float] [rate:float]", "test run: the pointer sweeping across the window, sidebar included, RATE moves a second (120; a gaming mouse sends 1000) for SECONDS (5): for what moving it costs"),
     "resize": ("width:float height:float [steps:int]", "take the window to that size in steps, like a drag — test runs only"),
     "hit": ("x:float y:float [click|double|middle|hold|drag|menu ITEM]", "what a press there (from the window's top left) lands on, and whether a drag moves the "
             "window; double or middle: test run, that click there"),
