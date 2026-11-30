@@ -186,9 +186,18 @@ struct TrafficLights: FillsRoom {
             }
         }
 
+        /// The buttons first, asked directly: the group is moved to bring them
+        /// into place, and AppKit's title bar view, out of its own place, no
+        /// longer claims the points over them, which went to the drag strip
+        /// below. Anywhere else, nothing: what's under it gets the click.
         override func hitTest(_ point: NSPoint) -> NSView? {
-            let hit = super.hitTest(point)
-            return hit === self ? nil : hit
+            guard let window, !isHidden, Self.groups.object(forKey: window)?.superview === self else { return nil }
+            let local = convert(point, from: superview)
+            for type in Self.buttons {
+                guard let button = window.standardWindowButton(type), !button.isHidden, let holder = button.superview else { continue }
+                if button.frame.contains(holder.convert(local, from: self)) { return button }
+            }
+            return nil
         }
     }
     @MainActor static func refresh(in window: NSWindow) {
