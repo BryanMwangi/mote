@@ -81,17 +81,14 @@ struct DragStrip: FillsRoom {
             dragged = false
         }
 
-        /// The window doesn't move by itself (so dragging a tab doesn't move it);
-        /// for this one drag it may, handed to the system's drag with its snapping and tiling.
+        /// Handed to the system's drag, with its snapping and tiling.
         override func mouseDragged(with event: NSEvent) {
             guard let window, let pressed, !dragged,
                 max(abs(event.locationInWindow.x - pressed.locationInWindow.x), abs(event.locationInWindow.y - pressed.locationInWindow.y))
                     >= 3
             else { return }
             dragged = true
-            window.isMovable = true
             window.performDrag(with: pressed)
-            window.isMovable = false
         }
 
         /// A double click, on the way up, does what System Settings says.

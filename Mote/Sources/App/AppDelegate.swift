@@ -12,7 +12,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // in the Window menu (Show Next Tab, Merge All Windows…).
         NSWindow.allowsAutomaticWindowTabbing = false
         MainActor.assumeIsolated {
-            WindowDressing.movableWhileMenusOpen()
             WebNotifications.shared.start()
             WebPushService.shared.start()
         }

@@ -10,6 +10,11 @@ import SwiftUI
 final class FirstClickHost: NSHostingView<AnyView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    /// A press on the chrome is the chrome's (a tab, a button, a drag of a
+    /// tab), never a move of the window: DragStrip moves it. So the window
+    /// can stay movable for macOS, which moves it between displays.
+    override var mouseDownCanMoveWindow: Bool { false }
+
     /// SwiftUI's hover tracking, as it hands it in: always active, so every
     /// move over the window, in front or not, hit-tested its whole tree, a
     /// core and more for a pointer moving over a window in back. Here it's
