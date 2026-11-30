@@ -14,27 +14,6 @@ final class FirstClickHost: NSHostingView<AnyView> {
     /// tab), never a move of the window: DragStrip moves it. So the window
     /// can stay movable for macOS, which moves it between displays.
     override var mouseDownCanMoveWindow: Bool { false }
-
-    /// SwiftUI's hover tracking, as it hands it in: always active, so every
-    /// move over the window, in front or not, hit-tested its whole tree, a
-    /// core and more for a pointer moving over a window in back. Here it's
-    /// active in the key window, as the Mac's own controls light up: kept by
-    /// the area SwiftUI gave, to take off again when it asks.
-    private var standIns: [ObjectIdentifier: NSTrackingArea] = [:]
-
-    override func addTrackingArea(_ area: NSTrackingArea) {
-        guard area.options.contains(.activeAlways), let owner = area.owner else { return super.addTrackingArea(area) }
-        var options = area.options
-        options.remove(.activeAlways)
-        options.insert(.activeInKeyWindow)
-        let standIn = NSTrackingArea(rect: area.rect, options: options, owner: owner, userInfo: area.userInfo)
-        standIns[ObjectIdentifier(area)] = standIn
-        super.addTrackingArea(standIn)
-    }
-
-    override func removeTrackingArea(_ area: NSTrackingArea) {
-        super.removeTrackingArea(standIns.removeValue(forKey: ObjectIdentifier(area)) ?? area)
-    }
 }
 
 /// A split view's pane drawn by SwiftUI, taking the first click.
