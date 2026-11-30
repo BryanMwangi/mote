@@ -140,7 +140,11 @@ struct ChromeDetail: View {
                     if !browser.lightsHide || browser.toolbarFloating {
                         TrafficLights(showing: true).frame(width: Metrics.lights, height: ChromeLayout.band(for: .sidebar)).zIndex(2)
                     } else if browser.toolbarRevealed {
-                        LightsStrip(browser: browser).frame(width: geo.size.width).zIndex(2)
+                        // Within the card, as the toolbar is.
+                        LightsStrip(browser: browser, leading: layout.card.minX, corner: layout.corner)
+                            .frame(width: layout.card.width)
+                            .offset(x: layout.card.minX, y: layout.card.minY)
+                            .zIndex(2)
                     }
                 }
                 // The peeking tabs float over it from another hosting view, so
@@ -289,17 +293,21 @@ struct SpaceBand: View {
 /// draws its own part, without them.
 struct LightsStrip: View {
     @ObservedObject var browser: Browser
-    var lights = true
+    /// Where the card starts from the window's leading edge: the lights stay
+    /// where the toolbar has them, centred in the strip.
+    var leading: CGFloat = 0
+    var corner: CGFloat = 0
     static let height: CGFloat = 32
 
     var body: some View {
         SpaceBand(browser: browser)
             .overlay(alignment: .bottom) { Rectangle().fill(Palette.edge).frame(height: 1) }
             .overlay(alignment: .topLeading) {
-                // The lights' own place less 11 points each way: centred in the strip.
-                if lights { TrafficLights(showing: true, inset: 11).frame(width: Metrics.lights, height: Self.height) }
+                TrafficLights(showing: true, at: CGPoint(x: ChromeLayout.lights(for: .sidebar).x - leading, y: Self.height / 2))
+                    .frame(width: Metrics.lights, height: Self.height)
             }
             .frame(height: Self.height)
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: corner, topTrailingRadius: corner, style: .continuous))
             .shadow(color: .black.opacity(0.1), radius: 6, y: 2)
             .transition(.opacity)
     }

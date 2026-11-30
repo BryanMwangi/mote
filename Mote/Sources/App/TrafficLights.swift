@@ -7,11 +7,14 @@ struct TrafficLights: FillsRoom {
     var showing: Bool
     var strip = false
     var inset: CGFloat = 0
+    /// Where the close button's middle goes in this view, when not the layout's own place.
+    var at: CGPoint?
     func makeNSView(context: Context) -> Host { Host() }
     func updateNSView(_ host: Host, context: Context) {
         host.showing = showing
         host.strip = strip
         host.inset = inset
+        host.at = at
         host.mount()
     }
 
@@ -27,6 +30,7 @@ struct TrafficLights: FillsRoom {
         var showing = false
         var strip = false
         var inset: CGFloat = 0
+        var at: CGPoint?
         override var isFlipped: Bool { true }
         override init(frame: NSRect) {
             super.init(frame: frame)
@@ -166,7 +170,8 @@ struct TrafficLights: FillsRoom {
         private func place(_ group: NSView, in window: NSWindow) {
             Self.titlebars.object(forKey: window)?.isHidden = true
             guard let zoom = window.standardWindowButton(.zoomButton) else { return }
-            let center = ChromeLayout.lights(for: strip ? .strip : .sidebar)
+            let place = ChromeLayout.lights(for: strip ? .strip : .sidebar)
+            let center = at.map { CGPoint(x: $0.x + inset, y: $0.y + inset) } ?? place
             // The zoom button's middle, where it is and where it goes, in this view's points.
             let now = group.convert(NSPoint(x: zoom.frame.midX, y: zoom.frame.midY), to: self)
             let goes = NSPoint(x: center.x - inset + 40, y: center.y - inset)
