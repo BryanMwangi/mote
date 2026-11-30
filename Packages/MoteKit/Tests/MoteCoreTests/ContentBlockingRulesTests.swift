@@ -124,4 +124,13 @@ struct FilterRulesTests {
             """)
         #expect(rules.matches(on: "a.com").hidden == [".safari", ".no-html"])
     }
+
+    @Test("Lines ending in CRLF, spaces around them, # in network rules, and the first mark deciding")
+    func lines() {
+        let rules = rules(
+            "a.com##.crlf\r\n  a.com##.spaced  \n||ads.example^$domain=a.com#x\n||b.com/#/ad\na.com#@#.crlf\na.com##[href=\"#@#x\"]\n")
+        let a = rules.matches(on: "a.com")
+        #expect(a.hidden == [".spaced", "[href=\"#@#x\"]"])
+        #expect(rules.matches(on: "b.com").isEmpty)
+    }
 }

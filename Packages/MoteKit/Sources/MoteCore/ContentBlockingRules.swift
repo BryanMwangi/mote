@@ -87,8 +87,12 @@ public struct FilterRules: Sendable {
     public mutating func add(_ text: String, trusted: Bool, aliases: [String: String] = [:]) {
         // Whether each `!#if` around the line holds.
         var active: [Bool] = []
-        for raw in text.split(omittingEmptySubsequences: true, whereSeparator: \.isNewline) {
-            let line = raw.trimmingCharacters(in: .whitespaces)
+        // By bytes: the lists run to megabytes, read at every launch, and
+        // walking them by characters held a core for seconds. Only a line with
+        // a # (a cosmetic rule, or a `!#if`) is anything here; the rest are
+        // network rules, the content rule list's.
+        for raw in text.utf8.split(separator: Self.newline) where raw.contains(Self.hash) {
+            let line = Self.trimmed(Substring(raw))
             if line.hasPrefix("!#if ") {
                 active.append(Self.holds(line.dropFirst(5)))
             } else if line.hasPrefix("!#else") {
@@ -99,6 +103,37 @@ public struct FilterRules: Sendable {
                 take(line, trusted: trusted, aliases: aliases)
             }
         }
+    }
+
+    private static let newline = UInt8(ascii: "\n")
+    private static let hash = UInt8(ascii: "#")
+
+    /// Without spaces, tabs or a carriage return at either end.
+    private static func trimmed(_ line: Substring) -> Substring {
+        let bytes = line.utf8
+        let blank: (UInt8) -> Bool = { $0 == 32 || $0 == 9 || $0 == 13 }
+        var start = bytes.startIndex
+        var end = bytes.endIndex
+        while start < end, blank(bytes[start]) { start = bytes.index(after: start) }
+        while end > start, blank(bytes[bytes.index(before: end)]) { end = bytes.index(before: end) }
+        return line[start..<end]
+    }
+
+    /// The first `##` or `#@#` in a line, and whether it's the exception's.
+    private static func mark(in line: Substring) -> (range: Range<Substring.Index>, exception: Bool)? {
+        let bytes = line.utf8
+        var from = bytes.startIndex
+        while let at = bytes[from...].firstIndex(of: hash) {
+            let next = bytes.index(after: at)
+            guard next < bytes.endIndex else { return nil }
+            if bytes[next] == hash { return (at..<bytes.index(after: next), false) }
+            let third = bytes.index(after: next)
+            if bytes[next] == UInt8(ascii: "@"), third < bytes.endIndex, bytes[third] == hash {
+                return (at..<bytes.index(after: third), true)
+            }
+            from = next
+        }
+        return nil
     }
 
     private static func holds(_ condition: Substring) -> Bool {
@@ -117,10 +152,8 @@ public struct FilterRules: Sendable {
         ":remove-class(", ":shadow(", ":if(", ":if-not(", ":nth-ancestor(", ":spath(",
     ]
 
-    private mutating func take(_ line: String, trusted: Bool, aliases: [String: String]) {
-        let marks = [line.range(of: "##"), line.range(of: "#@#")].compactMap { $0 }
-        guard let mark = marks.min(by: { $0.lowerBound < $1.lowerBound }) else { return }
-        let exception = line[mark] == "#@#"
+    private mutating func take(_ line: Substring, trusted: Bool, aliases: [String: String]) {
+        guard let (mark, exception) = Self.mark(in: line) else { return }
         let sites = line[..<mark.lowerBound]
         let body = String(line[mark.upperBound...])
         guard !sites.contains("#"), !sites.contains("$") else { return }
