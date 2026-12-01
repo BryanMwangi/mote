@@ -147,12 +147,26 @@ final class ReaderWebView: WKWebView {
     }
 }
 
-/// The reader in the page's place, faded in once it's ready.
+/// The reader in the page's place, faded in once it's ready, on a ground
+/// of its theme's colour: it covers the page whole, even where a fast
+/// scroll hasn't drawn yet, and draws no white of its own before its boost.
 struct ReaderPageView: View {
     @ObservedObject var page: ReaderPage
+    @ObservedObject private var boosts = Boosts.shared
+    @Environment(\.colorScheme) private var scheme
+
+    init(page: ReaderPage) { self.page = page }
+
+    private var ground: Color {
+        let boost = boosts.reader
+        let theme = boost.enabled ? ReaderTheme.named(boost.theme) : nil
+        let id = theme?.id == "auto" ? (scheme == .dark ? "black" : "white") : theme?.id
+        return ReaderTheme.named(id).flatMap { Color(hex: $0.ground) } ?? .white
+    }
 
     var body: some View {
         ReaderWeb(web: page.web)
+            .background(ground)
             .opacity(page.shown ? 1 : 0)
             .allowsHitTesting(page.shown)
             .animation(.easeOut(duration: 0.18), value: page.shown)
