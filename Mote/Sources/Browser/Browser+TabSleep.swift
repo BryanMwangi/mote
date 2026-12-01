@@ -76,9 +76,10 @@ extension Browser {
 
     /// The tabs that may sleep, idle for `limit`, longest idle first. Tabs on
     /// screen are in use, so their idle time starts again.
-    private func sleepable(within limit: TimeInterval) -> [Tab] {
+    /// `pinnedToo`: essentials and pinned tabs may sleep as well.
+    private func sleepable(within limit: TimeInterval, pinnedToo: Bool = false) -> [Tab] {
         for id in [activeID].compactMap({ $0 }) + (shownSplit?.ids ?? []) { tab(id)?.touch() }
-        let candidates = (tabs + parkedTabs).filter { awake(because: $0) == nil }
+        let candidates = (tabs + parkedTabs).filter { awake(because: $0, pinnedToo: pinnedToo) == nil }
         let ids = TabSleep.idle(candidates.map { (id: $0.id, touched: $0.touched) }, limit: limit, now: Date())
         return ids.compactMap { id in candidates.first { $0.id == id } }
     }
@@ -92,8 +93,13 @@ extension Browser {
         let timer = Timer(timeInterval: TabSleep.squeezeEvery, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                guard let tab = self.sleepable(within: 0).first else { return self.squeeze(false) }
-                self.sleep(tab)
+                if let tab = self.sleepable(within: 0).first {
+                    self.sleep(tab)
+                } else if let tab = self.sleepable(within: 0, pinnedToo: true).first {
+                    self.sleep(tab, pinnedToo: true)
+                } else {
+                    self.squeeze(false)
+                }
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -105,7 +111,7 @@ extension Browser {
     /// `asked`: the user unloaded it, so only what would be lost or broken
     /// (a call, a download, its video out) keeps it awake, not what rest
     /// alone respects (pinned, sound, loading, the opener on screen).
-    func awake(because tab: Tab, asked: Bool = false) -> String? {
+    func awake(because tab: Tab, asked: Bool = false, pinnedToo: Bool = false) -> String? {
         var facts = TabSleep.Facts()
         facts.onScreen = tab.id == activeID || shownSplit?.contains(tab.id) == true
         facts.pinned = tab.held
@@ -124,21 +130,22 @@ extension Browser {
         facts.agentAtWork = tab.agent.working
         facts.keptAwake = tab.keptAwake
         if asked { (facts.pinned, facts.playingSound, facts.loading, facts.openedTheTabOnScreen) = (false, false, false, false) }
+        if pinnedToo { facts.pinned = false }
         return TabSleep.keepsAwake(facts)?.rawValue
     }
 
     /// Checks for unsent input, takes a snapshot, then lets the page go. Each
     /// step waits on the page, so whether the tab may still sleep is asked
     /// again after each: the user may have come back to it.
-    func sleep(_ tab: Tab, asked: Bool = false, done: ((String) -> Void)? = nil) {
-        if let reason = awake(because: tab, asked: asked) { return done?(reason) ?? () }
+    func sleep(_ tab: Tab, asked: Bool = false, pinnedToo: Bool = false, done: ((String) -> Void)? = nil) {
+        if let reason = awake(because: tab, asked: asked, pinnedToo: pinnedToo) { return done?(reason) ?? () }
         tab.unsaved { [weak self, weak tab] typed in
             guard let self, let tab else { return }
             if typed, !asked { return done?(TabSleep.Reason.typed.rawValue) ?? () }
-            if let reason = awake(because: tab, asked: asked) { return done?(reason) ?? () }
+            if let reason = awake(because: tab, asked: asked, pinnedToo: pinnedToo) { return done?(reason) ?? () }
             tab.snapshot { [weak self, weak tab] picture in
                 guard let self, let tab else { return }
-                if let reason = awake(because: tab, asked: asked) { return done?(reason) ?? () }
+                if let reason = awake(because: tab, asked: asked, pinnedToo: pinnedToo) { return done?(reason) ?? () }
                 self.dropPeek(of: tab.id)
                 tab.sleep(picture: picture)
                 done?("asleep")
