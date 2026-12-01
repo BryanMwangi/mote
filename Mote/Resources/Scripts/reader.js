@@ -123,9 +123,10 @@ html, body { background: #fff !important; margin: 0 !important; padding: 0 !impo
 
 //#endregion
 //#region src/reader.ts
-	function run() {
+/** The article, cleaned, under its headline and site; null when there is none. */
+	function reading() {
 		const article = findArticle(document);
-		if (!article) return "none";
+		if (!article) return null;
 		resolveImages(article);
 		const title = articleTitle(document);
 		const container = document.createElement("div");
@@ -138,12 +139,35 @@ html, body { background: #fff !important; margin: 0 !important; padding: 0 !impo
 		source.className = "mote-from";
 		source.textContent = siteName(location.host);
 		container.prepend(heading, source);
-		const style = document.createElement("style");
+		return {
+			title,
+			container
+		};
+	}
+	/**
+	* The page's article as a document of its own, for Mote to show over the
+	* page; null when there's nothing to read. Addresses in it resolve against
+	* the article's own.
+	*/
+	function page() {
+		const read = reading();
+		if (!read) return null;
+		const made = document.implementation.createHTMLDocument(read.title);
+		const lang = document.documentElement.lang;
+		if (lang) made.documentElement.lang = lang;
+		const charset = made.createElement("meta");
+		charset.setAttribute("charset", "utf-8");
+		const viewport = made.createElement("meta");
+		viewport.name = "viewport";
+		viewport.content = "width=device-width, initial-scale=1";
+		const base = made.createElement("base");
+		base.href = location.href.split("#")[0] ?? location.href;
+		const style = made.createElement("style");
 		style.textContent = READER_STYLE;
-		document.body.replaceChildren(container);
-		document.head.append(style);
-		window.scrollTo(0, 0);
-		return "read";
+		made.head.prepend(charset, viewport, base);
+		made.head.append(style);
+		made.body.append(made.importNode(read.container, true));
+		return "<!doctype html>\n" + made.documentElement.outerHTML;
 	}
 	/**
 	* The article's text, read without changing the page: the same scoring as
@@ -171,7 +195,7 @@ html, body { background: #fff !important; margin: 0 !important; padding: 0 !impo
 	}
 
 //#endregion
-exports.run = run;
+exports.page = page;
 exports.text = text;
 return exports;
 })({});

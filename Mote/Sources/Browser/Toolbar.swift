@@ -120,7 +120,7 @@ struct Helm: View {
             let page = !tab.isBlank
             return [
                 Action(
-                    symbol: "chevron.left", help: "Back   ⌘[", usable: page && (tab.canGoBack || browser.backCloses(tab) != nil),
+                    symbol: "chevron.left", help: "Back   ⌘[", usable: page && (tab.reader != nil || tab.canGoBack || browser.backCloses(tab) != nil),
                     act: browser.back),
                 Action(symbol: "chevron.right", help: "Forward   ⌘]", usable: page && tab.canGoForward, act: browser.forward),
                 tab.loading

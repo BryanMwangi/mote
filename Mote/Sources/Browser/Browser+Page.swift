@@ -47,6 +47,8 @@ extension Browser {
     /// The page before, or the tab that opened this one, by any way of going
     /// back: the button, a key, a mouse's side button, a swipe.
     func back(_ tab: Tab) {
+        // Out of the reader, to the page under it.
+        if tab.reader != nil { return tab.toggleReader { _ in } }
         if tab.canGoBack { return tab.back() }
         guard let opener = backCloses(tab) else { return }
         select(opener)
@@ -60,7 +62,7 @@ extension Browser {
     }
 
     /// Back has somewhere to go: the page before, or the tab that opened this one.
-    var canGoBack: Bool { active.map { $0.canGoBack || backCloses($0) != nil } ?? false }
+    var canGoBack: Bool { active.map { $0.reader != nil || $0.canGoBack || backCloses($0) != nil } ?? false }
     func forward() { active?.forward() }
 
     /// ⌘F. There is nothing to find on a blank tab.

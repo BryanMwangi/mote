@@ -628,7 +628,7 @@ final class PageView: WKWebView {
         return (browser, tab)
     }
 
-    var mayGoBack: Bool { canGoBack || owner.map { $0.browser.backCloses($0.tab) != nil } == true }
+    var mayGoBack: Bool { canGoBack || owner.map { $0.tab.reader != nil || $0.browser.backCloses($0.tab) != nil } == true }
 
     func back() {
         guard let owner else {

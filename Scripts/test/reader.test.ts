@@ -7,7 +7,7 @@ import {
   resolveImages,
   siteName,
 } from '../src/reader/article';
-import { text } from '../src/reader';
+import { page, text } from '../src/reader';
 
 const paragraph = `<p>${'Mote keeps the article and drops what was arranged around it. '.repeat(3)}</p>`;
 const article = `<article id="story"><h1>The headline</h1>${paragraph.repeat(4)}</article>`;
@@ -144,5 +144,24 @@ describe('text past a cookie notice', () => {
     const read = text();
     expect(read).toContain('New Kid in Town');
     expect(read).not.toContain('We use cookies');
+  });
+});
+
+describe('page', () => {
+  it("is the article as a document of its own, marked, its addresses the page's", () => {
+    document.body.innerHTML = `<nav>${'<a href="/">Link</a>'.repeat(30)}</nav>${article}`;
+    const made = page();
+    expect(made).toBeTruthy();
+    const read = new DOMParser().parseFromString(made ?? '', 'text/html');
+    expect(read.querySelector('base')?.getAttribute('href')).toBe(location.href.split('#')[0]);
+    expect(read.querySelector('#mote-reader')?.textContent).toContain('Mote keeps the article');
+    expect(read.querySelector('nav')).toBeNull();
+    // The page itself is left as it was.
+    expect(document.querySelector('nav')).not.toBeNull();
+  });
+
+  it('is null on a page without prose', () => {
+    document.body.innerHTML = '<p>Short.</p>';
+    expect(page()).toBeNull();
   });
 });

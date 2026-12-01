@@ -52,7 +52,8 @@ final class Tab: ObservableObject, Identifiable {
     let reading = Reading()
     /// How far what it plays has got, for its media strip: apart, as `reading` is.
     let mediaProgress = Reading()
-    @Published private(set) var reader = false
+    /// The page's article, read, over the page (Reader.swift).
+    @Published private(set) var reader: ReaderPage?
     /// The site's icon: from the cache once the address is known, then from the page.
     @Published var icon: NSImage?
     /// Focus is in something editable on the page.
@@ -359,6 +360,8 @@ final class Tab: ObservableObject, Identifiable {
             address = url
             if moved { takeCachedIcon() }
         }
+        // The page went elsewhere (a script, Back): the article read from it goes too.
+        if let reader, address != reader.article { self.reader = nil }
         if progress != web.estimatedProgress { progress = web.estimatedProgress }
         if loading != web.isLoading {
             loading = web.isLoading
@@ -424,7 +427,7 @@ final class Tab: ObservableObject, Identifiable {
     private func freshPage() {
         failure = nil
         reading.fraction = 0
-        reader = false
+        reader = nil
         typing = false
         immersed = false
     }
@@ -459,19 +462,20 @@ final class Tab: ObservableObject, Identifiable {
     func back() { web.goBack() }
     func forward() { web.goForward() }
 
-    /// Leaving reader mode reloads the page: putting the original HTML back
-    /// would lose all its event listeners.
+    /// The article over the page, or the page again: it was under the
+    /// reader all along, where it was left.
     func toggleReader(_ done: @escaping (Bool) -> Void) {
-        guard !isBlank else { return done(false) }
-        guard !reader else {
-            reader = false
-            web.reload()
+        guard !isBlank, let article = address else { return done(false) }
+        guard reader == nil else {
+            reader = nil
             return done(true)
         }
-        web.callAsyncJavaScript(Reader.script, arguments: [:], in: nil, in: .page) { [weak self] result in
-            let worked = (try? result.get()) as? String == "read"
-            if worked { self?.reader = true }
-            done(worked)
+        web.callAsyncJavaScript(Reader.page, arguments: [:], in: nil, in: .page) { [weak self] result in
+            guard let self, let html = (try? result.get()) as? String, address == article else { return done(false) }
+            reader = ReaderPage(html: html, article: article, page: web) { [weak self] url in
+                self?.go(to: url)
+            }
+            done(true)
         }
     }
 
@@ -1049,6 +1053,7 @@ final class Tab: ObservableObject, Identifiable {
         preview = nil
         stale = false
         pull = nil
+        reader = nil
         media = nil
         watches = []
         sound.stop()

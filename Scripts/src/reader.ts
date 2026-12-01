@@ -1,14 +1,13 @@
-// Reading mode: replaces the page with its main article.
-// Called from Swift (Reader.swift), which reads the returned value.
+// Reading mode: the page's main article as a page of its own, which Mote
+// shows over the page (Reader.swift). The page itself is left as it is.
 
 import { articleTitle, cleanArticle, findArticle, OVERLAYS, resolveImages, siteName } from './reader/article';
 import { READER_ID, READER_STYLE } from './reader/style';
 
-export type ReaderResult = 'read' | 'none';
-
-export function run(): ReaderResult {
+/** The article, cleaned, under its headline and site; null when there is none. */
+function reading(): { title: string; container: HTMLElement } | null {
   const article = findArticle(document);
-  if (!article) return 'none';
+  if (!article) return null;
 
   resolveImages(article);
   const title = articleTitle(document);
@@ -24,14 +23,33 @@ export function run(): ReaderResult {
   source.className = 'mote-from';
   source.textContent = siteName(location.host);
   container.prepend(heading, source);
+  return { title, container };
+}
 
-  const style = document.createElement('style');
+/**
+ * The page's article as a document of its own, for Mote to show over the
+ * page; null when there's nothing to read. Addresses in it resolve against
+ * the article's own.
+ */
+export function page(): string | null {
+  const read = reading();
+  if (!read) return null;
+  const made = document.implementation.createHTMLDocument(read.title);
+  const lang = document.documentElement.lang;
+  if (lang) made.documentElement.lang = lang;
+  const charset = made.createElement('meta');
+  charset.setAttribute('charset', 'utf-8');
+  const viewport = made.createElement('meta');
+  viewport.name = 'viewport';
+  viewport.content = 'width=device-width, initial-scale=1';
+  const base = made.createElement('base');
+  base.href = location.href.split('#')[0] ?? location.href;
+  const style = made.createElement('style');
   style.textContent = READER_STYLE;
-
-  document.body.replaceChildren(container);
-  document.head.append(style);
-  window.scrollTo(0, 0);
-  return 'read';
+  made.head.prepend(charset, viewport, base);
+  made.head.append(style);
+  made.body.append(made.importNode(read.container, true));
+  return '<!doctype html>\n' + made.documentElement.outerHTML;
 }
 
 /**

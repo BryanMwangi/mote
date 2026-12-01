@@ -40,6 +40,8 @@ struct Page: View {
                     ProgressView().controlSize(.small)
                 }
             }
+            // The article, read, over the page it came from.
+            if let reader = tab.reader, tab.device == nil { ReaderPageView(page: reader).id(ObjectIdentifier(reader)) }
             // The assistant at work on the page: its cursor, what it does, a way to stop it.
             AgentOverlay(activity: tab.agent, zoom: tab.built?.pageZoom ?? 1)
 
