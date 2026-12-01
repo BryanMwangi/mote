@@ -74,14 +74,56 @@ export function resolveImages(article: Element): void {
       if (lazy) source = lazy;
     }
     if (source) image.setAttribute('src', source);
+    // Its shape and size, read while it shows: galleries are laid out by them.
+    const width = image.naturalWidth || Number(image.getAttribute('width')) || 0;
+    const height = image.naturalHeight || Number(image.getAttribute('height')) || 0;
+    if (width > 2 && height > 2) {
+      image.setAttribute('data-mote-ratio', String(width / height));
+      image.setAttribute('data-mote-height', String(height));
+    }
     const lazySet = image.getAttribute('data-srcset');
     if (lazySet && !image.getAttribute('srcset')) image.setAttribute('srcset', lazySet);
   }
 }
 
-/** Removes clutter, frames that aren't video players, and images with no source. */
+/** The site's own layout, which the reader lays out again: fixed widths, colours, and what its scripts hid (a collapsed table's rows). */
+const LAYOUT = [
+  'style',
+  'width',
+  'height',
+  'align',
+  'valign',
+  'bgcolor',
+  'border',
+  'cellpadding',
+  'cellspacing',
+];
+
+/** Controls for the site, not the article: edit links and a collapsed table's toggle. */
+const CONTROLS =
+  '.mw-editsection, .mw-collapsible-toggle, .editsection, [class*="edit-link" i], [class*="edit-page" i]';
+const EDIT =
+  /^\W*(edit|edit (this|source|page|section)|edit (this page )?on github|suggest an? edits?|improve this page)\W*$/i;
+
+/** Removes clutter, the site's controls and layout, frames that aren't video players, and images with no source. */
 export function cleanArticle(container: Element): void {
   for (const element of container.querySelectorAll(CLUTTER)) element.remove();
+  for (const element of container.querySelectorAll(CONTROLS)) element.remove();
+  for (const link of container.querySelectorAll('a')) {
+    if (EDIT.test((link.textContent || '').trim())) link.remove();
+  }
+  // What the site hides stays hidden once its styles are gone; a collapsed
+  // table's rows are the reader's to show.
+  for (const element of container.querySelectorAll(
+    '[hidden], [style*="display:none" i], [style*="display: none" i]',
+  )) {
+    if (element.tagName === 'TR' || element.tagName === 'TBODY') element.removeAttribute('hidden');
+    else element.remove();
+  }
+  for (const element of [container, ...container.querySelectorAll('*')]) {
+    for (const name of LAYOUT) element.removeAttribute(name);
+  }
+  arrangeGalleries(container);
 
   for (const frame of container.querySelectorAll('iframe')) {
     const source = frame.getAttribute('src') || frame.getAttribute('data-src') || '';
@@ -108,4 +150,89 @@ export function articleTitle(document: Document): string {
 /** The host a page came from, without `www.`. */
 export function siteName(host: string): string {
   return host.replace(/^www\./, '');
+}
+
+/** What a page says about its article: who published and wrote it, and when. */
+export interface About {
+  publisher: string;
+  author: string;
+  published: Date | null;
+}
+
+/** Names in schema.org's shapes: a string, `{ name }`, or a list of either. */
+function names(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) return value.map(names).filter(Boolean).join(', ');
+  if (value && typeof value === 'object' && 'name' in value) return names((value as { name: unknown }).name);
+  return '';
+}
+
+/** The page's structured data (JSON-LD) for its article, when it has some. */
+function linkedData(document: Document): Record<string, unknown> {
+  for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+    try {
+      const data: unknown = JSON.parse(script.textContent || '');
+      const all = (
+        Array.isArray(data) ? data : [data, ...((data as { '@graph'?: unknown[] })?.['@graph'] ?? [])]
+      ) as Record<string, unknown>[];
+      const article = all.find((item) => /Article|Posting|Report/i.test(String(item?.['@type'] ?? '')));
+      if (article) return article;
+    } catch {
+      // A page's broken data is no data.
+    }
+  }
+  return {};
+}
+
+const meta = (document: Document, selector: string): string =>
+  document.querySelector(selector)?.getAttribute('content')?.trim() ?? '';
+
+export function about(document: Document): About {
+  const data = linkedData(document);
+  const when =
+    String(data['datePublished'] ?? '') ||
+    meta(document, 'meta[property="article:published_time"]') ||
+    document.querySelector('time[datetime]')?.getAttribute('datetime') ||
+    '';
+  const date = when ? new Date(when) : null;
+  return {
+    publisher:
+      names(data['publisher']) || meta(document, 'meta[property="og:site_name"]') || siteName(location.host),
+    author: names(data['author']) || meta(document, 'meta[name="author"]'),
+    published: date && !Number.isNaN(date.getTime()) ? date : null,
+  };
+}
+
+/** Minutes to read `words` at an unhurried pace, at least one. */
+export function minutes(words: string): number {
+  return Math.max(1, Math.round(words.split(/\s+/).filter(Boolean).length / 230));
+}
+
+/**
+ * Pictures the site set side by side with fixed widths (a montage, a row of
+ * figures): any element whose children are two or more pictures, each with
+ * at most a caption, is a row sharing the column's width.
+ */
+export function arrangeGalleries(container: Element): void {
+  for (const element of container.querySelectorAll('*')) {
+    const children = [...element.children];
+    if (children.length < 2) continue;
+    const pictures = children.every(
+      (child) =>
+        (child.tagName === 'IMG' ? 1 : child.querySelectorAll('img').length) === 1 &&
+        (child.textContent || '').trim().length < 160,
+    );
+    if (!pictures) continue;
+    element.classList.add('mote-gallery');
+    // Each as wide as its shape, so all in the row are as tall, uncropped;
+    // the row no wider than twice what its least picture holds, so a small
+    // emblem isn't blown up to the column.
+    const images = children.map((child) => (child.tagName === 'IMG' ? child : child.querySelector('img')));
+    const ratios = images.map((image) => Number(image?.getAttribute('data-mote-ratio')));
+    const heights = images.map((image) => Number(image?.getAttribute('data-mote-height')));
+    if (!ratios.every((ratio) => ratio > 0) || !heights.every((height) => height > 0)) continue;
+    children.forEach((child, i) => (child as HTMLElement).style.setProperty('flex', `${ratios[i]} 1 0`));
+    const widest = ratios.reduce((sum, ratio) => sum + ratio, 0) * Math.min(...heights) * 2;
+    (element as HTMLElement).style.setProperty('max-width', `${Math.round(widest)}px`);
+  }
 }

@@ -68,13 +68,40 @@ Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
 				if (lazy) source = lazy;
 			}
 			if (source) image.setAttribute("src", source);
+			const width = image.naturalWidth || Number(image.getAttribute("width")) || 0;
+			const height = image.naturalHeight || Number(image.getAttribute("height")) || 0;
+			if (width > 2 && height > 2) {
+				image.setAttribute("data-mote-ratio", String(width / height));
+				image.setAttribute("data-mote-height", String(height));
+			}
 			const lazySet = image.getAttribute("data-srcset");
 			if (lazySet && !image.getAttribute("srcset")) image.setAttribute("srcset", lazySet);
 		}
 	}
-	/** Removes clutter, frames that aren't video players, and images with no source. */
+	/** The site's own layout, which the reader lays out again: fixed widths, colours, and what its scripts hid (a collapsed table's rows). */
+	const LAYOUT = [
+		"style",
+		"width",
+		"height",
+		"align",
+		"valign",
+		"bgcolor",
+		"border",
+		"cellpadding",
+		"cellspacing"
+	];
+	/** Controls for the site, not the article: edit links and a collapsed table's toggle. */
+	const CONTROLS = ".mw-editsection, .mw-collapsible-toggle, .editsection, [class*=\"edit-link\" i], [class*=\"edit-page\" i]";
+	const EDIT = /^\W*(edit|edit (this|source|page|section)|edit (this page )?on github|suggest an? edits?|improve this page)\W*$/i;
+	/** Removes clutter, the site's controls and layout, frames that aren't video players, and images with no source. */
 	function cleanArticle(container) {
 		for (const element of container.querySelectorAll(CLUTTER)) element.remove();
+		for (const element of container.querySelectorAll(CONTROLS)) element.remove();
+		for (const link of container.querySelectorAll("a")) if (EDIT.test((link.textContent || "").trim())) link.remove();
+		for (const element of container.querySelectorAll("[hidden], [style*=\"display:none\" i], [style*=\"display: none\" i]")) if (element.tagName === "TR" || element.tagName === "TBODY") element.removeAttribute("hidden");
+		else element.remove();
+		for (const element of [container, ...container.querySelectorAll("*")]) for (const name of LAYOUT) element.removeAttribute(name);
+		arrangeGalleries(container);
 		for (const frame of container.querySelectorAll("iframe")) {
 			const source = frame.getAttribute("src") || frame.getAttribute("data-src") || "";
 			if (VIDEO_PLAYERS.test(source)) {
@@ -96,6 +123,57 @@ Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
 	function siteName(host) {
 		return host.replace(/^www\./, "");
 	}
+	/** Names in schema.org's shapes: a string, `{ name }`, or a list of either. */
+	function names(value) {
+		if (typeof value === "string") return value;
+		if (Array.isArray(value)) return value.map(names).filter(Boolean).join(", ");
+		if (value && typeof value === "object" && "name" in value) return names(value.name);
+		return "";
+	}
+	/** The page's structured data (JSON-LD) for its article, when it has some. */
+	function linkedData(document) {
+		for (const script of document.querySelectorAll("script[type=\"application/ld+json\"]")) try {
+			const data = JSON.parse(script.textContent || "");
+			const article = (Array.isArray(data) ? data : [data, ...data?.["@graph"] ?? []]).find((item) => /Article|Posting|Report/i.test(String(item?.["@type"] ?? "")));
+			if (article) return article;
+		} catch {}
+		return {};
+	}
+	const meta = (document, selector) => document.querySelector(selector)?.getAttribute("content")?.trim() ?? "";
+	function about(document) {
+		const data = linkedData(document);
+		const when = String(data["datePublished"] ?? "") || meta(document, "meta[property=\"article:published_time\"]") || document.querySelector("time[datetime]")?.getAttribute("datetime") || "";
+		const date = when ? new Date(when) : null;
+		return {
+			publisher: names(data["publisher"]) || meta(document, "meta[property=\"og:site_name\"]") || siteName(location.host),
+			author: names(data["author"]) || meta(document, "meta[name=\"author\"]"),
+			published: date && !Number.isNaN(date.getTime()) ? date : null
+		};
+	}
+	/** Minutes to read `words` at an unhurried pace, at least one. */
+	function minutes(words) {
+		return Math.max(1, Math.round(words.split(/\s+/).filter(Boolean).length / 230));
+	}
+	/**
+	* Pictures the site set side by side with fixed widths (a montage, a row of
+	* figures): any element whose children are two or more pictures, each with
+	* at most a caption, is a row sharing the column's width.
+	*/
+	function arrangeGalleries(container) {
+		for (const element of container.querySelectorAll("*")) {
+			const children = [...element.children];
+			if (children.length < 2) continue;
+			if (!children.every((child) => (child.tagName === "IMG" ? 1 : child.querySelectorAll("img").length) === 1 && (child.textContent || "").trim().length < 160)) continue;
+			element.classList.add("mote-gallery");
+			const images = children.map((child) => child.tagName === "IMG" ? child : child.querySelector("img"));
+			const ratios = images.map((image) => Number(image?.getAttribute("data-mote-ratio")));
+			const heights = images.map((image) => Number(image?.getAttribute("data-mote-height")));
+			if (!ratios.every((ratio) => ratio > 0) || !heights.every((height) => height > 0)) continue;
+			children.forEach((child, i) => child.style.setProperty("flex", `${ratios[i]} 1 0`));
+			const widest = ratios.reduce((sum, ratio) => sum + ratio, 0) * Math.min(...heights) * 2;
+			element.style.setProperty("max-width", `${Math.round(widest)}px`);
+		}
+	}
 
 //#endregion
 //#region src/reader/style.ts
@@ -104,10 +182,10 @@ Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
 html, body { background: var(--mote-ground, #fff) !important; margin: 0 !important; padding: 0 !important; }
 #${READER_ID} { max-width: 38em; margin: 0 auto; padding: 72px 24px 160px;
   font: 400 18px/1.72 ui-serif, Georgia, "Times New Roman", serif; color: var(--mote-ink, #171717); }
-#${READER_ID} h1 { font: 600 30px/1.24 -apple-system, BlinkMacSystemFont, sans-serif;
-  margin: 0 0 8px; letter-spacing: -0.01em; }
-#${READER_ID} .mote-from { font: 400 12px/1 -apple-system, sans-serif; color: var(--mote-muted, #a3a3a3);
-  margin: 0 0 40px; text-transform: uppercase; letter-spacing: .06em; }
+#${READER_ID} h1 { font: 700 40px/1.15 ui-serif, Georgia, serif; margin: 0 0 14px; letter-spacing: -0.015em; }
+#${READER_ID} .mote-from { font: 500 13px/1.3 -apple-system, sans-serif; color: var(--mote-muted, #8e8e93);
+  margin: 0 0 12px; text-transform: uppercase; letter-spacing: .08em; }
+#${READER_ID} .mote-byline { font: 400 15px/1.5 -apple-system, sans-serif; color: var(--mote-muted, #8e8e93); margin: 0 0 44px; }
 #${READER_ID} p { margin: 0 0 1.35em; }
 #${READER_ID} img, #${READER_ID} video, #${READER_ID} iframe { max-width: 100%;
   height: auto; border-radius: 6px; margin: 1.6em 0; display: block; }
@@ -119,9 +197,14 @@ html, body { background: var(--mote-ground, #fff) !important; margin: 0 !importa
 #${READER_ID} pre, #${READER_ID} code { font-family: ui-monospace, monospace; font-size: 14px; }
 #${READER_ID} pre { background: color-mix(in srgb, currentColor 6%, transparent); padding: 14px; border-radius: 8px; overflow: auto; }
 #${READER_ID} table { border-collapse: collapse; margin: 1.6em 0; font-size: .9em; line-height: 1.5;
-  display: block; max-width: 100%; overflow-x: auto; border: 0 !important; background: none !important;
-  scrollbar-width: thin; scrollbar-color: transparent transparent; }
-#${READER_ID} table:hover { scrollbar-color: color-mix(in srgb, currentColor 30%, transparent) transparent; }
+  display: block; max-width: 100%; overflow-x: auto; border: 0 !important; background: none !important; }
+/* Thin, without a track, in the theme's colours; a wide table's shows only under the pointer. */
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { border-radius: 10px; border: 3px solid transparent; background-clip: content-box;
+  background-color: color-mix(in srgb, var(--mote-ink, #171717) 28%, transparent); }
+#${READER_ID} table::-webkit-scrollbar-thumb { background-color: transparent; }
+#${READER_ID} table:hover::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--mote-ink, #171717) 28%, transparent); }
 #${READER_ID} table *:not(img) { background: none !important; color: inherit !important; border: 0 !important; }
 #${READER_ID} table a { color: var(--mote-link, inherit) !important; }
 #${READER_ID} th, #${READER_ID} td { padding: .55em .9em .55em 0; vertical-align: top; text-align: start !important; }
@@ -130,6 +213,10 @@ html, body { background: var(--mote-ground, #fff) !important; margin: 0 !importa
   border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent) !important; }
 #${READER_ID} th { font-weight: 600; }
 #${READER_ID} caption { font-weight: 600; margin-bottom: .6em; text-align: start; }
+#${READER_ID} .mote-gallery { display: flex; gap: 10px; margin: 1.2em 0; align-items: flex-start; }
+#${READER_ID} .mote-gallery > * { flex: 1 1 0; min-width: 0; margin: 0; }
+#${READER_ID} .mote-gallery img { width: 100%; height: auto; margin: 0 0 .45em; }
+#${READER_ID} .mote-gallery, #${READER_ID} .mote-gallery * { font-size: 13px; line-height: 1.45; }
 #${READER_ID} blockquote { margin: 1.6em 0; padding-left: 1.2em; border-left: 2px solid color-mix(in srgb, currentColor 18%, transparent);
   color: color-mix(in srgb, currentColor 75%, transparent); }
 `;
@@ -146,12 +233,25 @@ html, body { background: var(--mote-ground, #fff) !important; margin: 0 !importa
 		container.id = READER_ID;
 		container.innerHTML = article.innerHTML;
 		cleanArticle(container);
-		const heading = document.createElement("h1");
-		heading.textContent = title;
+		const told = about(document);
 		const source = document.createElement("p");
 		source.className = "mote-from";
-		source.textContent = siteName(location.host);
-		container.prepend(heading, source);
+		source.textContent = told.publisher;
+		const heading = document.createElement("h1");
+		heading.textContent = title;
+		const byline = document.createElement("p");
+		byline.className = "mote-byline";
+		const date = told.published?.toLocaleDateString(void 0, {
+			year: "numeric",
+			month: "short",
+			day: "numeric"
+		});
+		byline.textContent = [
+			told.author,
+			date,
+			`${minutes(container.textContent || "")} min read`
+		].filter(Boolean).join(" · ");
+		container.prepend(source, heading, byline);
 		return {
 			title,
 			container

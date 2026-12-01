@@ -1,7 +1,15 @@
 // Reading mode: the page's main article as a page of its own, which Mote
 // shows over the page (Reader.swift). The page itself is left as it is.
 
-import { articleTitle, cleanArticle, findArticle, OVERLAYS, resolveImages, siteName } from './reader/article';
+import {
+  about,
+  articleTitle,
+  cleanArticle,
+  findArticle,
+  minutes,
+  OVERLAYS,
+  resolveImages,
+} from './reader/article';
 import { READER_ID, READER_STYLE } from './reader/style';
 
 /** The article, cleaned, under its headline and site; null when there is none. */
@@ -17,12 +25,24 @@ function reading(): { title: string; container: HTMLElement } | null {
   container.innerHTML = article.innerHTML;
   cleanArticle(container);
 
-  const heading = document.createElement('h1');
-  heading.textContent = title;
+  // Who published it over the headline; who wrote it, when, and how long it takes under it.
+  const told = about(document);
   const source = document.createElement('p');
   source.className = 'mote-from';
-  source.textContent = siteName(location.host);
-  container.prepend(heading, source);
+  source.textContent = told.publisher;
+  const heading = document.createElement('h1');
+  heading.textContent = title;
+  const byline = document.createElement('p');
+  byline.className = 'mote-byline';
+  const date = told.published?.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+  byline.textContent = [told.author, date, `${minutes(container.textContent || '')} min read`]
+    .filter(Boolean)
+    .join(' · ');
+  container.prepend(source, heading, byline);
   return { title, container };
 }
 

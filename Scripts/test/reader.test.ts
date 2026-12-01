@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  about,
   articleTitle,
   cleanArticle,
+  arrangeGalleries,
   findArticle,
+  minutes,
   proseScore,
   resolveImages,
   siteName,
@@ -163,5 +166,87 @@ describe('page', () => {
   it('is null on a page without prose', () => {
     document.body.innerHTML = '<p>Short.</p>';
     expect(page()).toBeNull();
+  });
+});
+
+describe("cleanArticle, the site's controls and layout", () => {
+  it("drops edit links, a collapsed table's toggle and the site's layout, keeping hidden rows", () => {
+    const container = element(`
+      <h2>History <span class="mw-editsection">[<a href="?action=edit">edit</a>]</span></h2>
+      <p><a href="https://github.com/x/edit/main/a.md">Edit this page on GitHub</a> <a href="/wiki/Edit">Editing</a></p>
+      <table class="mw-collapsible" style="width: 150px" width="150"><tr><th>Month <button class="mw-collapsible-toggle">show</button></th></tr>
+      <tr style="display: none;"><td bgcolor="#fff" align="center">Jan</td></tr></table>`);
+    cleanArticle(container);
+    expect(container.querySelector('.mw-editsection')).toBeNull();
+    expect(container.textContent).not.toContain('Edit this page');
+    expect(container.textContent).toContain('Editing');
+    expect(container.querySelector('.mw-collapsible-toggle')).toBeNull();
+    expect(container.querySelectorAll('[style], [width], [bgcolor], [align]').length).toBe(0);
+    expect(container.querySelector('td')?.textContent).toBe('Jan');
+  });
+});
+
+describe('about', () => {
+  it("reads the publisher, author and date from the page's structured data", () => {
+    document.head.innerHTML = `<script type="application/ld+json">${JSON.stringify({
+      '@type': 'Article',
+      author: { '@type': 'Organization', name: 'Contributors to Wikimedia projects' },
+      publisher: { name: 'Wikimedia Foundation, Inc.' },
+      datePublished: '2001-08-16T20:45:13Z',
+    })}</script>`;
+    const told = about(document);
+    expect(told.publisher).toBe('Wikimedia Foundation, Inc.');
+    expect(told.author).toBe('Contributors to Wikimedia projects');
+    expect(told.published?.getUTCFullYear()).toBe(2001);
+  });
+
+  it('falls back to meta tags, then the site', () => {
+    document.head.innerHTML =
+      '<meta name="author" content="Ada"><meta property="article:published_time" content="nonsense">';
+    const told = about(document);
+    expect(told.author).toBe('Ada');
+    expect(told.published).toBeNull();
+    expect(told.publisher).toBe(location.host.replace(/^www\./, ''));
+  });
+});
+
+describe('minutes', () => {
+  it('is at least one, and about 230 words a minute', () => {
+    expect(minutes('few words')).toBe(1);
+    expect(minutes('word '.repeat(2300))).toBe(10);
+  });
+});
+
+describe('arrangeGalleries', () => {
+  it('lays pictures with captions side by side, and leaves prose alone', () => {
+    const container = element(`
+      <div id="row"><div><img src="a.jpg"><div>Basilica</div></div><div><img src="b.jpg"><div>Place des Terreaux</div></div></div>
+      <div id="prose"><p>${'Words. '.repeat(40)}</p><p><img src="c.jpg"></p></div>`);
+    arrangeGalleries(container);
+    expect(container.querySelector('#row')?.classList.contains('mote-gallery')).toBe(true);
+    expect(container.querySelector('#prose')?.classList.contains('mote-gallery')).toBe(false);
+  });
+
+  it("keeps hidden things hidden once the site's styles go, but a collapsed table's rows show", () => {
+    const container = element(`<div style="display:none">City in France</div><p>Lyon</p>
+      <table><tr><th>Month</th></tr><tr style="display: none"><td>Jan</td></tr><tr hidden><td>Feb</td></tr></table>`);
+    cleanArticle(container);
+    expect(container.textContent).not.toContain('City in France');
+    expect(container.textContent).toContain('Jan');
+    expect(container.querySelectorAll('tr[hidden]').length).toBe(0);
+    expect(container.textContent).toContain('Feb');
+  });
+});
+
+describe('arrangeGalleries, sizes', () => {
+  it("gives each picture its shape's share, and the row no more than twice its least picture", () => {
+    const container = element(`<div id="row">
+      <div><img src="a.jpg" data-mote-ratio="1.5" data-mote-height="200"><div>Wide</div></div>
+      <div><img src="b.jpg" data-mote-ratio="0.5" data-mote-height="100"><div>Tall</div></div></div>`);
+    arrangeGalleries(container);
+    const [wide, tall] = [...(container.querySelector('#row')?.children ?? [])] as HTMLElement[];
+    expect(wide?.style.flex).toContain('1.5 1');
+    expect(tall?.style.flex).toContain('0.5 1');
+    expect((container.querySelector('#row') as HTMLElement).style.maxWidth).toBe('400px');
   });
 });
