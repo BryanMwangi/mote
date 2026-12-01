@@ -118,6 +118,12 @@ html, body { background: #fff !important; margin: 0 !important; padding: 0 !impo
 #${READER_ID} h2, #${READER_ID} h3 { font: 600 20px/1.3 -apple-system, sans-serif; margin: 2em 0 .6em; }
 #${READER_ID} pre, #${READER_ID} code { font-family: ui-monospace, monospace; font-size: 14px; }
 #${READER_ID} pre { background: #f5f5f5; padding: 14px; border-radius: 8px; overflow: auto; }
+#${READER_ID} table { border-collapse: collapse; margin: 1.6em 0; font-size: .9em; line-height: 1.5;
+  display: block; max-width: 100%; overflow-x: auto; }
+#${READER_ID} th, #${READER_ID} td { border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  padding: .45em .7em; vertical-align: top; text-align: start; }
+#${READER_ID} th { font-weight: 600; background: color-mix(in srgb, currentColor 5%, transparent); }
+#${READER_ID} caption { font: 600 13px/1.5 -apple-system, sans-serif; margin-bottom: .5em; text-align: start; }
 #${READER_ID} blockquote { margin: 1.6em 0; padding-left: 1.2em; border-left: 2px solid #e8e8e8; color: #555; }
 `;
 
