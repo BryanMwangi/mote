@@ -14,36 +14,8 @@ extension Bench {
             "bookmark": Self.bookmark, "menu": Self.menu,
             "menubar": Self.menuBar, "pull": Self.pull, "resize": Self.resize, "move": Self.move,
             "tabdrag": Self.tabDrag,
-            "pagedrag": Self.pageDrag, "wiggle": Self.wiggle,
+            "pagedrag": Self.pageDrag,
         ]
-    }
-
-    /// The pointer sweeping fast and wide across the window (a width about a
-    /// second, up and down quicker), the sidebar's rows included,
-    /// through the app's event queue as a hand's moves come, RATE moves a
-    /// second (120; a gaming mouse sends 1000): what moving it costs.
-    private static func wiggle(_ call: BenchCall) {
-        guard call.testRun("it would move the pointer in your browser"), let window = call.browser.window else { return }
-        let seconds = min(20, max(1, call.request.double("seconds") ?? 5))
-        let rate = min(2000, max(30, call.request.double("rate") ?? 120))
-        let size = window.frame.size
-        let start = CACurrentMediaTime()
-        var moves = 0
-        // Ticks of 1/120 s, each with its share of the moves.
-        let each = max(1, Int((rate / 120).rounded()))
-        func step() {
-            let t = CACurrentMediaTime() - start
-            guard t < seconds else { return call.answer(["moves": moves]) }
-            for n in 0..<each {
-                let s = t + Double(n) / rate
-                let point = NSPoint(
-                    x: size.width * (0.5 + 0.45 * sin(s * 3.1)), y: size.height * (0.5 + 0.4 * sin(s * 7.3)))
-                BenchInput.mouse(.mouseMoved, at: point, in: window).map { NSApp.postEvent($0, atStart: false) }
-                moves += 1
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 120) { step() }
-        }
-        step()
     }
 
     /// A key on the whole app, through its event queue, so app shortcuts see
