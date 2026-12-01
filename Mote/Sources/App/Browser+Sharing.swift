@@ -63,18 +63,29 @@ extension Browser {
 }
 
 /// Lets the tab row go once the share menu has closed: on a choice, or when
-/// its popover closes, which the picker doesn't always say.
+/// its popover closes, which the picker doesn't always say. Its own popover
+/// only, the first to show after it: another closing then (the page panel
+/// Share was picked from) closed the menu with the row it pointed at.
 private final class SharingDone: NSObject, NSSharingServicePickerDelegate {
     static var current: SharingDone?
     let done: () -> Void
-    private var closing: NSObjectProtocol?
+    private var watches: [NSObjectProtocol] = []
+    private weak var popover: NSPopover?
 
     init(_ done: @escaping () -> Void) {
         self.done = done
         super.init()
-        closing = NotificationCenter.default.addObserver(forName: NSPopover.didCloseNotification, object: nil, queue: .main) {
-            [weak self] _ in MainActor.assumeIsolated { self?.finish() }
-        }
+        let center = NotificationCenter.default
+        watches.append(
+            center.addObserver(forName: NSPopover.didShowNotification, object: nil, queue: .main) { [weak self] note in
+                nonisolated(unsafe) let shown = note.object as? NSPopover
+                MainActor.assumeIsolated { if let self, self.popover == nil { self.popover = shown } }
+            })
+        watches.append(
+            center.addObserver(forName: NSPopover.didCloseNotification, object: nil, queue: .main) { [weak self] note in
+                nonisolated(unsafe) let closed = note.object as? NSPopover
+                MainActor.assumeIsolated { if let self, let closed, closed === self.popover { self.finish() } }
+            })
     }
 
     func sharingServicePicker(_ picker: NSSharingServicePicker, didChoose service: NSSharingService?) {
@@ -83,7 +94,7 @@ private final class SharingDone: NSObject, NSSharingServicePickerDelegate {
 
     @MainActor private func finish() {
         guard Self.current === self else { return }
-        closing.map(NotificationCenter.default.removeObserver)
+        watches.forEach(NotificationCenter.default.removeObserver)
         done()
         Self.current = nil
     }
