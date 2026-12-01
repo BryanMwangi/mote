@@ -27,13 +27,11 @@ extension Browser {
             // A few frames for the row to mark itself (SiteCardAnchor).
             for _ in 0..<10 {
                 if let row = SiteCardPanel.row(for: tab.id) {
-                    let picker = NSSharingServicePicker(items: [address])
-                    let done = SharingDone { [weak self] in if self?.siteCardRow == tab.id { self?.siteCardRow = nil } }
-                    picker.delegate = done
-                    SharingDone.current = done
                     let place = row.convert(row.bounds, to: nil)
                     Self.sharedAt = "row \(Int(place.minX)),\(Int(place.minY)) \(Int(place.width))×\(Int(place.height))"
-                    return picker.show(relativeTo: row.bounds, of: row, preferredEdge: edge)
+                    return present(address, from: row, rect: row.bounds, edge: edge) { [weak self] in
+                        if self?.siteCardRow == tab.id { self?.siteCardRow = nil }
+                    }
                 }
                 try? await Task.sleep(for: .milliseconds(30))
             }
@@ -42,8 +40,22 @@ extension Browser {
         }
     }
 
-    /// File › Share, the page panel's: beside the tab in front.
+    /// File › Share: beside the tab in front.
     func share() { active.map(share(beside:)) }
+
+    /// The page panel's Share: from the page button the panel hung from, as
+    /// an extension's popup does; the sidebar it's in stays out meanwhile.
+    func shareFromPageButton() {
+        guard let address = active?.address else { return }
+        Task { @MainActor in
+            await withCheckedContinuation { done in RunLoop.main.perform(inModes: [.default]) { done.resume() } }
+            var button: NSView?
+            if #available(macOS 15.4, *) { button = Extensions.shared.anchor(for: Extensions.menuAnchor) }
+            guard let button else { return sharePage() }
+            Self.sharedAt = "button"
+            present(address, from: button, rect: button.bounds, edge: .minY)
+        }
+    }
 
     /// The share menu pointing into the page's top right corner (or the
     /// window's, with no page showing).
@@ -55,10 +67,19 @@ extension Browser {
         // A little in, so the arrow points at the page rather than its edge.
         let inset: CGFloat = 12
         let top = view.isFlipped ? inset : view.bounds.maxY - inset
-        NSSharingServicePicker(items: [address])
-            .show(
-                relativeTo: NSRect(x: view.bounds.maxX - inset, y: top, width: 1, height: 1), of: view,
-                preferredEdge: view.isFlipped ? .maxY : .minY)
+        present(
+            address, from: view, rect: NSRect(x: view.bounds.maxX - inset, y: top, width: 1, height: 1),
+            edge: view.isFlipped ? .maxY : .minY)
+    }
+
+    /// The share menu for `address`, held open as shared (the sidebar stays
+    /// out under it) until it closes; then `closed`.
+    private func present(_ address: URL, from view: NSView, rect: NSRect, edge: NSRectEdge, closed: @escaping () -> Void = {}) {
+        let picker = NSSharingServicePicker(items: [address])
+        let done = SharingDone(closed)
+        picker.delegate = done
+        SharingDone.current = done
+        picker.show(relativeTo: rect, of: view, preferredEdge: edge)
     }
 }
 

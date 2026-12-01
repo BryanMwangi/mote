@@ -74,7 +74,7 @@ struct PagePanel: View {
                 Tile(symbol: "bookmark", help: "Bookmark this page") { closing(browser.bookmarkCurrent) }
                 Tile(symbol: "camera", help: "Take a screenshot") { closing(browser.startScreenshot) }
                 Tile(symbol: "doc.plaintext", help: "Reader") { closing(browser.toggleReader) }
-                Tile(symbol: "square.and.arrow.up", help: "Share") { closing(browser.share) }
+                Tile(symbol: "square.and.arrow.up", help: "Share") { closing(browser.shareFromPageButton) }
             }
             .disabled(browser.active?.isBlank != false)
             if #available(macOS 15.4, *) { ExtensionGrid(extensions: .shared, hovered: hovered, close: close) }
