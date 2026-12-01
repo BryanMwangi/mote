@@ -26,17 +26,20 @@ public struct Boost: Codable, Equatable, Sendable {
     public var enabled = true
     /// What it's called; the site's name until it's given one.
     public var name: String?
+    /// The reader's boost only: its colours (ReaderTheme), in place of a cast.
+    public var theme: String?
 
     public init(
         brightness: Double = 1, contrast: Double = 1, saturation: Double = 1, font: String? = nil, css: String = "", tint: String? = nil,
-        accent: String? = nil, dark: Bool = false, size: Double = 1, textCase: String? = nil, enabled: Bool = true
+        accent: String? = nil, dark: Bool = false, size: Double = 1, textCase: String? = nil, enabled: Bool = true, theme: String? = nil
     ) {
         (self.brightness, self.contrast, self.saturation, self.font, self.css) = (brightness, contrast, saturation, font, css)
         (self.tint, self.accent, self.dark, self.size, self.textCase, self.enabled) = (tint, accent, dark, size, textCase, enabled)
+        self.theme = theme
     }
 
     private enum CodingKeys: String, CodingKey {
-        case brightness, contrast, saturation, font, css, tint, accent, dark, size, textCase, enabled, name
+        case brightness, contrast, saturation, font, css, tint, accent, dark, size, textCase, enabled, name, theme
     }
 
     /// Older boosts have only some of these.
@@ -51,7 +54,8 @@ public struct Boost: Codable, Equatable, Sendable {
             dark: try values.decodeIfPresent(Bool.self, forKey: .dark) ?? false,
             size: try values.decodeIfPresent(Double.self, forKey: .size) ?? 1,
             textCase: try values.decodeIfPresent(String.self, forKey: .textCase),
-            enabled: try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? true)
+            enabled: try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? true,
+            theme: try values.decodeIfPresent(String.self, forKey: .theme))
         name = try values.decodeIfPresent(String.self, forKey: .name)
     }
 
@@ -73,6 +77,7 @@ public struct Boost: Codable, Equatable, Sendable {
     public var stylesheet: String {
         guard enabled else { return "" }
         var rules: [String] = []
+        if let theme = ReaderTheme.named(theme) { rules.append(theme.stylesheet) }
         var filters: [String] = []
         if dark { filters.append("invert(1) hue-rotate(180deg)") }
         filters += [("brightness", brightness), ("contrast", contrast), ("saturate", saturation)]

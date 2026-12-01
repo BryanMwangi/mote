@@ -10,14 +10,37 @@ final class Boosts: ObservableObject {
     static let shared = Boosts()
     @Published private(set) var bySite: [String: Boost]
     private let file = JSONFile<[String: Boost]>("boosts.json")
+    /// The reader's boost, on every article read, whatever its site: Auto's
+    /// colours until it's changed; deleted, none.
+    @Published private(set) var reader: Boost
+    private let readerFile = JSONFile<Boost>("reader-boost.json")
+    /// What the editor calls the reader's boost; no site's host looks like it.
+    static let readerKey = "mote:reader"
+    static let readerDefault = Boost(theme: ReaderTheme.all[0].id)
 
-    private init() { bySite = file.load() ?? [:] }
+    private init() {
+        bySite = file.load() ?? [:]
+        reader = readerFile.load() ?? Self.readerDefault
+    }
 
-    func boost(for site: String?) -> Boost { site.flatMap { bySite[$0] } ?? Boost() }
+    func boost(for site: String?) -> Boost {
+        if site == Self.readerKey { return reader }
+        return site.flatMap { bySite[$0] } ?? Boost()
+    }
 
     func set(_ boost: Boost, for site: String) {
+        if site == Self.readerKey {
+            reader = boost
+            return readerFile.save(boost)
+        }
         bySite[site] = boost.isEmpty ? nil : boost
         file.save(bySite)
+    }
+
+    /// What a page runs to wear `boost`, or to take off what it wore.
+    nonisolated static func dressing(for boost: Boost) -> String {
+        let script = script(for: boost)
+        return script.isEmpty ? styling("") + ";\nwindow.__moteBoostColors && window.__moteBoostColors.set({ strength: 0 })" : script
     }
 
     /// What a page runs for `boost`: its stylesheet, and its colours (see
@@ -45,8 +68,10 @@ final class Boosts: ObservableObject {
 }
 
 extension Browser {
-    /// Boost This Site…: the panel for the site in front.
+    /// Boost This Site…: the panel for the site in front, or the reader's
+    /// in the reader.
     func boostSite() {
+        if active?.reader != nil { return boosting = Boosts.readerKey }
         guard let site = Address.siteHost(of: active?.address) else { return }
         boosting = site
     }
@@ -54,10 +79,11 @@ extension Browser {
     /// A boost, kept and shown at once on every tab of its site.
     func setBoost(_ boost: Boost, for site: String) {
         Boosts.shared.set(boost, for: site)
+        // The reader's: every reader open wears it (ReaderPage watches).
+        guard site != Boosts.readerKey else { return }
         let script = Boosts.script(for: boost)
         // Taken off a page that had one: its style and colours go too.
-        let now =
-            script.isEmpty ? Boosts.styling("") + ";\nwindow.__moteBoostColors && window.__moteBoostColors.set({ strength: 0 })" : script
+        let now = Boosts.dressing(for: boost)
         for tab in Windows.shared.all.flatMap(\.tabs) where Address.siteHost(of: tab.address) == site {
             tab.boostScript = script
             tab.arm(hiding: tab.hiding)
@@ -92,6 +118,11 @@ struct BoostEditor: View {
     }
 
     private var boost: Boost { boosts.boost(for: site) }
+    /// The reader's boost: themes in place of the colour field, and nothing
+    /// of a site's to pick off.
+    private var isReader: Bool { site == Boosts.readerKey }
+    /// What Reset puts back.
+    private var fresh: Boost { isReader ? Boosts.readerDefault : Boost() }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -104,8 +135,8 @@ struct BoostEditor: View {
                             change { $0.name = name.isEmpty ? nil : name }
                         }
                     }
-                    Button("Shuffle Colours", action: shuffle)
-                    Button("Reset All Edits") { browser.setBoost(Boost(), for: site) }.disabled(boost.isEmpty)
+                    Button(isReader ? "Next Theme" : "Shuffle Colours", action: shuffle)
+                    Button("Reset All Edits") { browser.setBoost(fresh, for: site) }.disabled(boost == fresh)
                     Divider()
                     Button("Import Boost…", action: importBoost)
                     Button("Export Boost…", action: exportBoost).disabled(boost.isEmpty)
@@ -116,7 +147,7 @@ struct BoostEditor: View {
                     }
                 } label: {
                     HStack(spacing: 4) {
-                        Text(boost.name ?? site).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                        Text(boost.name ?? (isReader ? "Reader" : site)).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                         Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
                     }
                 }
@@ -124,7 +155,7 @@ struct BoostEditor: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 Spacer()
-                Door(icon: "dice", help: "Shuffle the colours", act: shuffle)
+                Door(icon: "dice", help: isReader ? "The next theme" : "Shuffle the colours", act: shuffle)
             }
             .background(DragHandle())
             if coding { code } else { controls }
@@ -138,17 +169,10 @@ struct BoostEditor: View {
 
     private var controls: some View {
         VStack(spacing: 10) {
-            ZStack(alignment: .top) {
-                ThemeField(colors: dots ?? [boost.tint, boost.accent].compactMap { $0 }, harmony: nil, limit: 2, side: 240) {
-                    colors, done in
-                    guard done else { return dots = colors }
-                    dots = nil
-                    change {
-                        $0.tint = colors.first
-                        $0.accent = colors.count > 1 ? colors[1] : nil
-                    }
-                }
-                Door(icon: "sparkles", help: "The site's own colours") { change { ($0.tint, $0.accent) = (nil, nil) } }.padding(6)
+            if isReader {
+                ReaderThemes(chosen: boost.theme) { id in change { $0.theme = id } }
+            } else {
+                siteColors
             }
             HStack(spacing: 8) {
                 Tile(symbol: "lightbulb", on: boost.dark, help: "Dark") { change { $0.dark.toggle() } }
@@ -167,12 +191,30 @@ struct BoostEditor: View {
                     change { $0.textCase = Self.cases[((Self.cases.firstIndex(of: $0.textCase) ?? 0) + 1) % Self.cases.count] }
                 }
             }
-            Tile(title: "Snap", value: "\(hider.hiddenElements(on: site).count)", symbol: "hands.and.sparkles", on: browser.pickingElement)
-            {
-                browser.toggleHiding()
+            if !isReader {
+                Tile(title: "Snap", value: "\(hider.hiddenElements(on: site).count)", symbol: "hands.and.sparkles", on: browser.pickingElement)
+                {
+                    browser.toggleHiding()
+                }
+                .help("Pick things off the page, to dust; ⌘Z puts the last back")
             }
-            .help("Pick things off the page, to dust; ⌘Z puts the last back")
             Tile(title: "Code", value: "{ }", on: !boost.css.isEmpty) { coding = true }
+        }
+    }
+
+    /// A site's colours: the field with its two dots, or its own.
+    private var siteColors: some View {
+        ZStack(alignment: .top) {
+            ThemeField(colors: dots ?? [boost.tint, boost.accent].compactMap { $0 }, harmony: nil, limit: 2, side: 240) {
+                colors, done in
+                guard done else { return dots = colors }
+                dots = nil
+                change {
+                    $0.tint = colors.first
+                    $0.accent = colors.count > 1 ? colors[1] : nil
+                }
+            }
+            Door(icon: "sparkles", help: "The site's own colours") { change { ($0.tint, $0.accent) = (nil, nil) } }.padding(6)
         }
     }
 
@@ -237,6 +279,7 @@ struct BoostEditor: View {
     }
 
     private func shuffle() {
+        if isReader { return change { $0.theme = ReaderTheme.next(after: $0.theme).id } }
         let hex = SpaceTheme.swatches.randomElement()!.hex
         let across = ThemeColors.others(.complementary, from: ThemeColors.point(for: hex)).map(ThemeColors.hex(at:)).first
         change {
@@ -307,5 +350,57 @@ private struct Tile: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help(help)
+    }
+}
+
+/// The reader's themes, each an "A" in its colours; Auto half light, half dark.
+private struct ReaderThemes: View {
+    let chosen: String?
+    let pick: (String) -> Void
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 8) {
+            ForEach(ReaderTheme.all) { theme in
+                Button {
+                    pick(theme.id)
+                } label: {
+                    swatch(theme)
+                        .frame(width: 32, height: 32)
+                        .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1))
+                        .padding(5)
+                        .background(
+                            chosen == theme.id ? Palette.hover : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(theme.name)
+            }
+        }
+        .padding(8)
+        .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    @ViewBuilder private func swatch(_ theme: ReaderTheme) -> some View {
+        if theme.id == "auto", let black = ReaderTheme.named("black") {
+            ZStack {
+                Circle().fill(Color(hex: theme.ground) ?? .white)
+                Circle().fill(Color(hex: black.ground) ?? .black).mask(HalfMask())
+            }
+        } else {
+            Circle().fill(Color(hex: theme.ground) ?? .white)
+                .overlay(Text("A").font(.system(size: 14, weight: .medium)).foregroundStyle(Color(hex: theme.ink) ?? .black))
+        }
+    }
+
+    /// The lower right half of a circle, as Auto is drawn.
+    private struct HalfMask: Shape {
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            path.move(to: CGPoint(x: rect.maxX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+            path.closeSubpath()
+            return path
+        }
     }
 }

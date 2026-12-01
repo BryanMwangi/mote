@@ -1,3 +1,5 @@
+import Combine
+import MoteCore
 import SwiftUI
 import WebKit
 
@@ -27,6 +29,8 @@ final class ReaderPage: NSObject, WKNavigationDelegate {
     let article: URL
     let web: ReaderWebView
     private let follow: (URL) -> Void
+    /// The reader's boost, worn as it changes.
+    private var dressed: AnyCancellable?
 
     /// `page`: the tab's page under it, which takes its swipes and side
     /// buttons, so Back works as it does on the page.
@@ -43,8 +47,16 @@ final class ReaderPage: NSObject, WKNavigationDelegate {
         web.page = page
         super.init()
         web.navigationDelegate = self
-        web.underPageBackgroundColor = .white
         web.loadHTMLString(html, baseURL: article)
+        dressed = Boosts.shared.$reader.dropFirst().sink { [weak self] boost in self?.wear(boost) }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        wear(Boosts.shared.reader)
+    }
+
+    private func wear(_ boost: Boost) {
+        web.evaluateJavaScript(Boosts.dressing(for: boost), in: nil, in: Web.world)
     }
 
     func webView(
