@@ -25,6 +25,8 @@ final class Browser: NSObject, ObservableObject {
                 pointerLocked = nil
                 tab(locked)?.built?.evaluateJavaScript("document.exitPointerLock()")
             }
+            // The boost panel was for the page going: it goes with it.
+            boosting = nil
             if let old = oldValue {
                 linkStatus.dismiss()
                 // Tab sleep measures idle time from the moment a tab stops showing.

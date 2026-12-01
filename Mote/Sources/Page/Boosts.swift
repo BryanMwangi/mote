@@ -160,6 +160,8 @@ struct BoostEditor: View {
             .background(DragHandle())
             if coding { code } else { controls }
         }
+        // Back, a link, Reading Mode: the page it was for has gone, and so does it.
+        .background { if let tab = browser.active { LeavesPage(tab: tab) { browser.boosting = nil } } }
         .padding(14)
         // From the top, the panel as tall as the controls; the code box takes
         // what's left of it.
@@ -402,5 +404,17 @@ private struct ReaderThemes: View {
             path.closeSubpath()
             return path
         }
+    }
+}
+
+/// Says when its tab leaves the page it's on, or goes into or out of the reader.
+private struct LeavesPage: View {
+    @ObservedObject var tab: Tab
+    let left: () -> Void
+
+    var body: some View {
+        Color.clear
+            .onChange(of: tab.address) { left() }
+            .onChange(of: tab.reader.map(ObjectIdentifier.init)) { left() }
     }
 }

@@ -34,7 +34,7 @@ extension Bench {
         let window = AppDelegate.window
         let describe = { (window: NSWindow) in "\(type(of: window)) “\(window.title)”" }
         var out: [String: Any] = [
-            "settings": browser.tuning, "welcome": browser.welcoming, "passwords": browser.logins.managing, "history": browser.recalling,
+            "settings": browser.tuning, "boosting": browser.boosting ?? "", "welcome": browser.welcoming, "passwords": browser.logins.managing, "history": browser.recalling,
             "downloads": browser.showingDownloads, "bookmarks": browser.bookmarking, "field": browser.editing,
             "suggesting": browser.logins.choices != nil, "offering": browser.logins.offer != nil,
             "modal": NSApp.modalWindow.map(describe) ?? "",
