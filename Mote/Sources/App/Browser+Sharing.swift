@@ -83,30 +83,41 @@ extension Browser {
     }
 }
 
-/// Lets the tab row go once the share menu has closed: on a choice, or when
-/// its popover closes, which the picker doesn't always say. Its own popover
-/// only, the first to show after it: another closing then (the page panel
-/// Share was picked from) closed the menu with the row it pointed at.
+/// Lets the tab row go, and the sidebar fold again, once the share menu has
+/// closed: on a choice, or when the window it opened in goes, which the
+/// picker doesn't always say. Watching that window rather than popovers'
+/// notices: another popover closing (the page panel Share was picked from)
+/// isn't the menu's, and a dismissal the picker kept quiet about left the
+/// sidebar held out for good, hover to reveal with it.
 private final class SharingDone: NSObject, NSSharingServicePickerDelegate {
     static var current: SharingDone?
     let done: () -> Void
-    private var watches: [NSObjectProtocol] = []
-    private weak var popover: NSPopover?
+    /// The windows there before the menu opened; the menu's is one that isn't.
+    private let before: Set<ObjectIdentifier>
+    private var menu: [WeakWindow] = []
+    private var watch: Timer?
+
+    private struct WeakWindow { weak var window: NSWindow? }
 
     init(_ done: @escaping () -> Void) {
         self.done = done
+        before = Set(NSApp.windows.map(ObjectIdentifier.init))
         super.init()
-        let center = NotificationCenter.default
-        watches.append(
-            center.addObserver(forName: NSPopover.didShowNotification, object: nil, queue: .main) { [weak self] note in
-                nonisolated(unsafe) let shown = note.object as? NSPopover
-                MainActor.assumeIsolated { if let self, self.popover == nil { self.popover = shown } }
-            })
-        watches.append(
-            center.addObserver(forName: NSPopover.didCloseNotification, object: nil, queue: .main) { [weak self] note in
-                nonisolated(unsafe) let closed = note.object as? NSPopover
-                MainActor.assumeIsolated { if let self, let closed, closed === self.popover { self.finish() } }
-            })
+        let started = Date()
+        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.menu.isEmpty {
+                    self.menu = NSApp.windows.filter { $0.isVisible && !self.before.contains(ObjectIdentifier($0)) }.map(WeakWindow.init)
+                    // It never opened.
+                    if self.menu.isEmpty, Date().timeIntervalSince(started) > 2 { self.finish() }
+                } else if !self.menu.contains(where: { $0.window?.isVisible == true }) {
+                    self.finish()
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        watch = timer
     }
 
     func sharingServicePicker(_ picker: NSSharingServicePicker, didChoose service: NSSharingService?) {
@@ -114,8 +125,9 @@ private final class SharingDone: NSObject, NSSharingServicePickerDelegate {
     }
 
     @MainActor private func finish() {
+        watch?.invalidate()
+        watch = nil
         guard Self.current === self else { return }
-        watches.forEach(NotificationCenter.default.removeObserver)
         done()
         Self.current = nil
     }
