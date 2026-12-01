@@ -356,7 +356,7 @@ private struct SpacePage: View {
                     chats: ChatsSection.lines(prefs, tabs: chatTabs.count, selected: chatTabs.contains { $0.id == active } || sideChat != nil))
                 > room
             // Above the folders and pinned tabs, scrolling with them.
-            let chats = prefs.chatsInSidebar ? ChatsSection(browser: browser, prefs: prefs, tabs: chatTabs, row: row, active: active, sideChat: sideChat).padding(.bottom, Self.divider) : nil
+            let chats = prefs.chatsInSidebar ? ChatsSection(browser: browser, prefs: prefs, tabs: chatTabs, row: row, active: active, sideChat: sideChat) : nil
             if !overflows {
                 chats
                 if !lines.isEmpty { keptRows(kept, lines: lines) }
@@ -1311,6 +1311,11 @@ private struct ChatsSection: View {
                 .foregroundStyle(Palette.muted)
                 .rotationEffect(.degrees(prefs.chatsFolded ? 0 : 90))
                 .frame(width: 10)
+            Image(systemName: prefs.chatsFolded ? "bubble.left.and.bubble.right" : "bubble.left.and.bubble.right.fill")
+                .contentTransition(.symbolEffect(.replace))
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.ink.opacity(0.7))
+                .frame(width: 16)
             Text("Chats").font(TextStyle.body.font).foregroundStyle(Palette.ink.opacity(0.8))
             Spacer(minLength: 0)
             if hovering {
