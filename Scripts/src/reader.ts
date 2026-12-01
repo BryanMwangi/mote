@@ -6,9 +6,11 @@ import {
   articleTitle,
   cleanArticle,
   findArticle,
+  markHidden,
   minutes,
   OVERLAYS,
   resolveImages,
+  unmark,
 } from './reader/article';
 import { READER_ID, READER_STYLE } from './reader/style';
 
@@ -18,15 +20,17 @@ function reading(): { title: string; container: HTMLElement } | null {
   if (!article) return null;
 
   resolveImages(article);
-  const title = articleTitle(document);
+  const title = articleTitle(document, article);
 
+  markHidden(article);
   const container = document.createElement('div');
   container.id = READER_ID;
   container.innerHTML = article.innerHTML;
+  unmark(article);
   cleanArticle(container);
-
   // Who published it over the headline; who wrote it, when, and how long it takes under it.
   const told = about(document);
+  dropOwnHeading(container, title, told.author);
   const source = document.createElement('p');
   source.className = 'mote-from';
   source.textContent = told.publisher;
@@ -100,4 +104,39 @@ function tidy(words: string): string {
     .replace(/[ \t]+/g, ' ')
     .replace(/(\n\s*){3,}/g, '\n\n')
     .trim();
+}
+
+/** Letters only, so the same words match however they're typed. */
+const plain = (text: string): string =>
+  text
+    .toLowerCase()
+    .replace(/[\u2018\u2019\u201c\u201d'"]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * The article's own heading block, which the reader's heading replaces: the
+ * headline, a short kicker just over it, and lines that only name the author
+ * (with a date), before the first real paragraph. The subtitle stays.
+ */
+function dropOwnHeading(container: Element, title: string, author: string): void {
+  const wanted = plain(title);
+  const heading = [...container.querySelectorAll('h1')].find((h1) => plain(h1.textContent || '') === wanted);
+  if (heading) {
+    const kicker = heading.previousElementSibling;
+    if (kicker && (kicker.textContent || '').trim().length < 60 && !kicker.querySelector('img, picture'))
+      kicker.remove();
+    heading.remove();
+  }
+  if (!author) return;
+  const opening = [...container.querySelectorAll('p')].find((p) => (p.textContent || '').length > 200);
+  const name = plain(author);
+  const lines = [...container.querySelectorAll('p, div, span, address')].filter((element) => {
+    if (opening && !(element.compareDocumentPosition(opening) & Node.DOCUMENT_POSITION_FOLLOWING))
+      return false;
+    const text = plain(element.textContent || '');
+    return text.includes(name) && text.length < name.length + 60 && !element.querySelector('img, picture');
+  });
+  // The outermost of them, so a line and its parts go together.
+  for (const line of lines) if (!lines.some((other) => other !== line && other.contains(line))) line.remove();
 }

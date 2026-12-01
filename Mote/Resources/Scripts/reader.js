@@ -4,7 +4,7 @@ var moteReader = (function(exports) {
 Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
 //#region src/reader/article.ts
 /** Containers that may hold the article, scored by `proseScore`. */
-	const CANDIDATES = "article, main, [role=\"main\"], .post, .entry, .article, .content, #content, div, section";
+	const CANDIDATES = "article, main, [role=\"main\"], .post, .entry, .article, .content, #content, div, section, td, body";
 	/** Everything arranged around the words rather than part of them. Headers stay: the opening image often lives there. */
 	const CLUTTER = "script,style,noscript,form,nav,aside,footer,button,input,select,textarea,[role=\"complementary\"],[role=\"navigation\"],[role=\"banner\"],[aria-hidden=\"true\"]";
 	/** Attributes lazy-loading libraries keep the real image address in. */
@@ -27,14 +27,15 @@ Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
 	* element holding all of an article wins over its least-linked section.
 	*/
 	function proseScore(element) {
-		const paragraphs = element.querySelectorAll("p");
-		if (paragraphs.length < 2) return 0;
-		let letters = 0;
-		for (const paragraph of paragraphs) letters += (paragraph.innerText || paragraph.textContent || "").length;
-		if (letters < 400) return 0;
 		const all = (element.textContent || "").length;
 		let linked = 0;
 		for (const link of element.querySelectorAll("a")) linked += (link.textContent || "").length;
+		const paragraphs = element.querySelectorAll("p");
+		let letters = 0;
+		if (paragraphs.length >= 2) for (const paragraph of paragraphs) letters += (paragraph.innerText || paragraph.textContent || "").length;
+		else if (element.querySelectorAll("br").length >= 4) letters = all - linked;
+		else return 0;
+		if (letters < 400) return 0;
 		const prose = 1 - Math.min(linked / Math.max(all, 1), 1);
 		return letters * prose * prose;
 	}
@@ -44,15 +45,40 @@ Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
 	function findArticle(document) {
 		let best = null;
 		let bestScore = 0;
+		let body = 0;
 		for (const candidate of document.querySelectorAll(CANDIDATES)) {
 			if (candidate.closest("dialog, [role=\"dialog\"], [role=\"alertdialog\"], [aria-modal=\"true\"], [id*=\"cookie\" i], [class*=\"cookie\" i], [id*=\"consent\" i], [class*=\"consent\" i], [id*=\"onetrust\" i]")) continue;
+			if (candidate === document.body) {
+				for (const paragraph of candidate.querySelectorAll(":scope > p")) body += (paragraph.textContent || "").length;
+				continue;
+			}
 			const score = proseScore(candidate);
 			if (score > bestScore) {
 				bestScore = score;
 				best = candidate;
 			}
 		}
-		return best;
+		return body >= 400 && body > bestScore ? document.body : best;
+	}
+	/**
+	* Marks what the page doesn't show (by its stylesheets too), while it
+	* stands, for `cleanArticle` to leave out; a collapsed table's rows are the
+	* reader's to show. `unmark` takes the marks off the page again.
+	*/
+	function markHidden(article) {
+		for (const element of article.querySelectorAll("*")) {
+			if (element.tagName === "TR" || element.tagName === "TBODY") continue;
+			const style = getComputedStyle(element);
+			if (style.display === "none" || style.visibility === "hidden") element.setAttribute("data-mote-hidden", "");
+		}
+		for (const drawing of article.querySelectorAll("svg")) {
+			const shown = drawing.getBoundingClientRect();
+			if (shown.width > 0) drawing.setAttribute("data-mote-size", `${Math.round(shown.width)} ${Math.round(shown.height)}`);
+		}
+	}
+	function unmark(article) {
+		for (const element of article.querySelectorAll("[data-mote-hidden]")) element.removeAttribute("data-mote-hidden");
+		for (const drawing of article.querySelectorAll("[data-mote-size]")) drawing.removeAttribute("data-mote-size");
 	}
 	/**
 	* Writes each image's real address into `src` while the original page still
@@ -88,19 +114,38 @@ Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
 		"bgcolor",
 		"border",
 		"cellpadding",
-		"cellspacing"
+		"cellspacing",
+		"face",
+		"size",
+		"color"
 	];
+	/** Boxes around an article rather than in it: newsletters, promotions, ads, sharing, related links, author bios. */
+	const ASIDES = /(^|[-_\s])(newsletter|nl-box|aside|promo|promotion|subscribe|subscription|signup|sign-up|share|sharing|social|related|recirc|advert|advertisement|ads?|sponsor(ed)?|native-ad|outbrain|taboola|author-bio|bio|comments?|paywall|cta)([-_\s]|$)/i;
 	/** Controls for the site, not the article: edit links and a collapsed table's toggle. */
 	const CONTROLS = ".mw-editsection, .mw-collapsible-toggle, .editsection, [class*=\"edit-link\" i], [class*=\"edit-page\" i]";
-	const EDIT = /^\W*(edit|edit (this|source|page|section)|edit (this page )?on github|suggest an? edits?|improve this page)\W*$/i;
+	const EDIT = /^\W*(edit|edit (this|source|page|section)|edit (this page )?on github|suggest an? edits?|improve this page|skip to (main )?content|skip navigation)\W*$/i;
 	/** Removes clutter, the site's controls and layout, frames that aren't video players, and images with no source. */
 	function cleanArticle(container) {
 		for (const element of container.querySelectorAll(CLUTTER)) element.remove();
 		for (const element of container.querySelectorAll(CONTROLS)) element.remove();
 		for (const link of container.querySelectorAll("a")) if (EDIT.test((link.textContent || "").trim())) link.remove();
-		for (const element of container.querySelectorAll("[hidden], [style*=\"display:none\" i], [style*=\"display: none\" i]")) if (element.tagName === "TR" || element.tagName === "TBODY") element.removeAttribute("hidden");
+		for (const element of container.querySelectorAll("[class], [id]")) {
+			if (!container.contains(element) || !ASIDES.test(`${element.getAttribute("class") ?? ""} ${element.id}`)) continue;
+			if (element.querySelectorAll("p").length >= 3 && (element.textContent || "").length > 600) continue;
+			element.remove();
+		}
+		for (const element of container.querySelectorAll("[data-mote-hidden], [hidden], [style*=\"display:none\" i], [style*=\"display: none\" i]")) if (element.tagName === "TR" || element.tagName === "TBODY") element.removeAttribute("hidden");
 		else element.remove();
-		for (const element of [container, ...container.querySelectorAll("*")]) for (const name of LAYOUT) element.removeAttribute(name);
+		for (const drawing of container.querySelectorAll("svg[data-mote-size]")) {
+			const [width, height] = (drawing.getAttribute("data-mote-size") ?? "").split(" ");
+			if (width) drawing.setAttribute("width", width);
+			if (height) drawing.setAttribute("height", height);
+			drawing.removeAttribute("data-mote-size");
+		}
+		for (const element of [container, ...container.querySelectorAll("*")]) {
+			if (element.closest("svg")) continue;
+			for (const name of LAYOUT) element.removeAttribute(name);
+		}
 		arrangeGalleries(container);
 		for (const frame of container.querySelectorAll("iframe")) {
 			const source = frame.getAttribute("src") || frame.getAttribute("data-src") || "";
@@ -115,9 +160,29 @@ Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
 			if (!source || source.startsWith("data:image")) image.remove();
 		}
 	}
-	/** The page's own headline, or its title. */
-	function articleTitle(document) {
-		return document.querySelector("h1")?.innerText.trim() || document.title;
+	/**
+	* The article's headline: a heading the page's title also gives (and isn't
+	* the site's name), else the page's data for it, else the heading in the
+	* article, else the page's title without the site's name.
+	*/
+	function articleTitle(document, article) {
+		const sites = [
+			meta(document, "meta[property=\"og:site_name\"]"),
+			names(linkedData(document)["publisher"]),
+			siteName(location.host)
+		].filter(Boolean).map((name) => name.toLowerCase());
+		sites[0];
+		const named = [...document.querySelectorAll("h1")].map((heading) => heading.textContent?.trim() ?? "").find((text) => text && !sites.includes(text.toLowerCase()) && document.title.includes(text));
+		if (named) return named;
+		const own = article?.querySelector("h1")?.textContent?.trim();
+		if (own) return own;
+		const headline = String(linkedData(document)["headline"] ?? "").trim();
+		if (headline) return headline;
+		const heading = document.querySelector("h1")?.textContent?.trim();
+		if (heading) return heading;
+		const parts = document.title.split(/\s+[-|–—·:]\s+/);
+		const kept = parts.filter((part) => !sites.includes(part.trim().toLowerCase()));
+		return (kept.length ? kept : parts).join(" – ").trim() || document.title;
 	}
 	/** The host a page came from, without `www.`. */
 	function siteName(host) {
@@ -228,12 +293,15 @@ html, body { background: var(--mote-ground, #fff) !important; margin: 0 !importa
 		const article = findArticle(document);
 		if (!article) return null;
 		resolveImages(article);
-		const title = articleTitle(document);
+		const title = articleTitle(document, article);
+		markHidden(article);
 		const container = document.createElement("div");
 		container.id = READER_ID;
 		container.innerHTML = article.innerHTML;
+		unmark(article);
 		cleanArticle(container);
 		const told = about(document);
+		dropOwnHeading(container, title, told.author);
 		const source = document.createElement("p");
 		source.className = "mote-from";
 		source.textContent = told.publisher;
@@ -305,6 +373,31 @@ html, body { background: var(--mote-ground, #fff) !important; margin: 0 !importa
 	}
 	function tidy(words) {
 		return words.replace(/[ \t]+/g, " ").replace(/(\n\s*){3,}/g, "\n\n").trim();
+	}
+	/** Letters only, so the same words match however they're typed. */
+	const plain = (text) => text.toLowerCase().replace(/[\u2018\u2019\u201c\u201d'"]/g, "").replace(/\s+/g, " ").trim();
+	/**
+	* The article's own heading block, which the reader's heading replaces: the
+	* headline, a short kicker just over it, and lines that only name the author
+	* (with a date), before the first real paragraph. The subtitle stays.
+	*/
+	function dropOwnHeading(container, title, author) {
+		const wanted = plain(title);
+		const heading = [...container.querySelectorAll("h1")].find((h1) => plain(h1.textContent || "") === wanted);
+		if (heading) {
+			const kicker = heading.previousElementSibling;
+			if (kicker && (kicker.textContent || "").trim().length < 60 && !kicker.querySelector("img, picture")) kicker.remove();
+			heading.remove();
+		}
+		if (!author) return;
+		const opening = [...container.querySelectorAll("p")].find((p) => (p.textContent || "").length > 200);
+		const name = plain(author);
+		const lines = [...container.querySelectorAll("p, div, span, address")].filter((element) => {
+			if (opening && !(element.compareDocumentPosition(opening) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
+			const text = plain(element.textContent || "");
+			return text.includes(name) && text.length < name.length + 60 && !element.querySelector("img, picture");
+		});
+		for (const line of lines) if (!lines.some((other) => other !== line && other.contains(line))) line.remove();
 	}
 
 //#endregion
