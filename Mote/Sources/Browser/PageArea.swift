@@ -41,7 +41,10 @@ struct Page: View {
                 }
             }
             // The article, read, over the page it came from.
-            if let reader = tab.reader, tab.device == nil { ReaderPageView(page: reader).id(ObjectIdentifier(reader)) }
+            if let reader = tab.reader, tab.device == nil {
+                // Shown again, it fades in as it did the first time.
+                ReaderPageView(page: reader).id(ObjectIdentifier(reader)).transition(.opacity.animation(.easeOut(duration: 0.18)))
+            }
             // The assistant at work on the page: its cursor, what it does, a way to stop it.
             AgentOverlay(activity: tab.agent, zoom: tab.built?.pageZoom ?? 1)
 

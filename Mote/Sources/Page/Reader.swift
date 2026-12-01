@@ -30,6 +30,8 @@ final class ReaderPage: NSObject, ObservableObject, WKNavigationDelegate {
     @Published private(set) var shown = false
     /// Once it's shown.
     var onShown: (() -> Void)?
+    /// How far it's read, for the reading bar when it's shown again.
+    private(set) var fraction = 0.0
     /// The page it was read from.
     let article: URL
     let web: ReaderWebView
@@ -50,30 +52,48 @@ final class ReaderPage: NSObject, ObservableObject, WKNavigationDelegate {
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         config.applicationNameForUserAgent = Web.userAgentName
         // How far it's read, reported as a page's is (Scripts/src/scroll-report.ts).
-        let scroll = ReaderScroll(progress)
+        var tell: (Double) -> Void = progress
+        let scroll = ReaderScroll { fraction in tell(fraction) }
         config.userContentController.addUserScript(
             WKUserScript(source: ScrollRelay.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: Web.world))
         config.userContentController.add(scroll, contentWorld: Web.world, name: ScrollRelay.name)
         web = ReaderWebView(frame: .zero, configuration: config)
         web.page = page
+        // No white of its own: its first frame is the theme's.
+        web.setValue(false, forKey: "drawsBackground")
         super.init()
+        tell = { [weak self] fraction in
+            self?.fraction = fraction
+            progress(fraction)
+        }
         web.navigationDelegate = self
-        web.loadHTMLString(html, baseURL: article)
+        web.loadHTMLString(Self.dressed(html, in: Boosts.shared.reader), baseURL: article)
         dressed = Boosts.shared.$reader.dropFirst().sink { [weak self] boost in self?.wear(boost) }
     }
 
+    /// The article wearing `boost` from its first frame, as `wear` later
+    /// replaces it (Boosts.styling's element).
+    private static func dressed(_ html: String, in boost: Boost) -> String {
+        let sheet = boost.stylesheet.replacingOccurrences(of: "</", with: "<\\/")
+        guard !sheet.isEmpty, let head = html.range(of: "</head>") else { return html }
+        return html.replacingCharacters(in: head, with: "<style id=\"mote-boost\">\(sheet)</style></head>")
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        wear(Boosts.shared.reader) { [weak self] in
-            guard let self, !shown else { return }
-            shown = true
-            onShown?()
+        // Shown once it has drawn, in its colours: two frames after loading.
+        web.callAsyncJavaScript(
+            "await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))", arguments: [:], in: nil, in: Web.world
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.shown else { return }
+                self.shown = true
+                self.onShown?()
+            }
         }
     }
 
-    private func wear(_ boost: Boost, then: (() -> Void)? = nil) {
-        web.evaluateJavaScript(Boosts.dressing(for: boost), in: nil, in: Web.world) { _ in
-            MainActor.assumeIsolated { then?() }
-        }
+    private func wear(_ boost: Boost) {
+        web.evaluateJavaScript(Boosts.dressing(for: boost), in: nil, in: Web.world)
     }
 
     /// The system's busy pointer, while a reader is slow to come.

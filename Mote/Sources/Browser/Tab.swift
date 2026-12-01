@@ -64,6 +64,10 @@ final class Tab: ObservableObject, Identifiable {
         }
     }
     private var readBeforeReader: Double?
+    /// The reader last open on this page, kept while the tab stays there:
+    /// back in the reader, it shows at once where it was left, without
+    /// reading the page again.
+    private var readerKept: ReaderPage?
     /// The busy pointer, if the reader took over 5 seconds to come.
     private var readerSlow: DispatchWorkItem?
     private var readerBusy = false
@@ -391,6 +395,7 @@ final class Tab: ObservableObject, Identifiable {
         }
         // The page went elsewhere (a script, Back): the article read from it goes too.
         if let reader, address != reader.article { self.reader = nil }
+        if let kept = readerKept, address != kept.article { readerKept = nil }
         if progress != web.estimatedProgress { progress = web.estimatedProgress }
         if loading != web.isLoading {
             loading = web.isLoading
@@ -456,6 +461,7 @@ final class Tab: ObservableObject, Identifiable {
     private func freshPage() {
         failure = nil
         reader = nil
+        readerKept = nil
         reading.fraction = 0
         typing = false
         immersed = false
@@ -496,7 +502,14 @@ final class Tab: ObservableObject, Identifiable {
     func toggleReader(_ done: @escaping (Bool) -> Void) {
         guard !isBlank, let article = address else { return done(false) }
         guard reader == nil else {
+            readerKept = reader
             reader = nil
+            return done(true)
+        }
+        if let kept = readerKept, kept.article == article {
+            readBeforeReader = reading.fraction
+            reading.fraction = kept.fraction
+            reader = kept
             return done(true)
         }
         waitingForReader(true)
@@ -506,15 +519,19 @@ final class Tab: ObservableObject, Identifiable {
                 waitingForReader(false)
                 return done(false)
             }
-            readBeforeReader = reading.fraction
-            reader = ReaderPage(html: html, article: article, page: web) { [weak self] fraction in
-                if let self, reading.fraction != fraction { reading.fraction = fraction }
-            } follow: { [weak self] url in
-                self?.go(to: url)
-            }
-            reader?.onShown = { [weak self] in self?.waitingForReader(false) }
-            done(true)
+            showReader(html, of: article, done)
         }
+    }
+
+    private func showReader(_ html: String, of article: URL, _ done: (Bool) -> Void) {
+        readBeforeReader = reading.fraction
+        reader = ReaderPage(html: html, article: article, page: web) { [weak self] fraction in
+            if let self, reading.fraction != fraction { reading.fraction = fraction }
+        } follow: { [weak self] url in
+            self?.go(to: url)
+        }
+        reader?.onShown = { [weak self] in self?.waitingForReader(false) }
+        done(true)
     }
 
     // MARK: - Page chat
@@ -1092,6 +1109,7 @@ final class Tab: ObservableObject, Identifiable {
         stale = false
         pull = nil
         reader = nil
+        readerKept = nil
         media = nil
         watches = []
         sound.stop()
