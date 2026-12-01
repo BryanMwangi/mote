@@ -52,8 +52,37 @@ final class Tab: ObservableObject, Identifiable {
     let reading = Reading()
     /// How far what it plays has got, for its media strip: apart, as `reading` is.
     let mediaProgress = Reading()
-    /// The page's article, read, over the page (Reader.swift).
-    @Published private(set) var reader: ReaderPage?
+    /// The page's article, read, over the page (Reader.swift). Its reading
+    /// bar is the reader's while it shows; the page's comes back after.
+    @Published private(set) var reader: ReaderPage? {
+        didSet {
+            guard reader == nil else { return }
+            waitingForReader(false)
+            guard let kept = readBeforeReader else { return }
+            readBeforeReader = nil
+            reading.fraction = kept
+        }
+    }
+    private var readBeforeReader: Double?
+    /// The busy pointer, if the reader took over 5 seconds to come.
+    private var readerSlow: DispatchWorkItem?
+    private var readerBusy = false
+
+    private func waitingForReader(_ waiting: Bool) {
+        readerSlow?.cancel()
+        readerSlow = nil
+        if waiting {
+            let slow = DispatchWorkItem { [weak self] in
+                self?.readerBusy = true
+                ReaderPage.busy.push()
+            }
+            readerSlow = slow
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: slow)
+        } else if readerBusy {
+            readerBusy = false
+            NSCursor.pop()
+        }
+    }
     /// The site's icon: from the cache once the address is known, then from the page.
     @Published var icon: NSImage?
     /// Focus is in something editable on the page.
@@ -426,8 +455,8 @@ final class Tab: ObservableObject, Identifiable {
     /// Forgets what belonged to the previous document.
     private func freshPage() {
         failure = nil
-        reading.fraction = 0
         reader = nil
+        reading.fraction = 0
         typing = false
         immersed = false
     }
@@ -470,11 +499,20 @@ final class Tab: ObservableObject, Identifiable {
             reader = nil
             return done(true)
         }
+        waitingForReader(true)
         web.callAsyncJavaScript(Reader.page, arguments: [:], in: nil, in: .page) { [weak self] result in
-            guard let self, let html = (try? result.get()) as? String, address == article else { return done(false) }
-            reader = ReaderPage(html: html, article: article, page: web) { [weak self] url in
+            guard let self else { return }
+            guard let html = (try? result.get()) as? String, address == article else {
+                waitingForReader(false)
+                return done(false)
+            }
+            readBeforeReader = reading.fraction
+            reader = ReaderPage(html: html, article: article, page: web) { [weak self] fraction in
+                if let self, reading.fraction != fraction { reading.fraction = fraction }
+            } follow: { [weak self] url in
                 self?.go(to: url)
             }
+            reader?.onShown = { [weak self] in self?.waitingForReader(false) }
             done(true)
         }
     }

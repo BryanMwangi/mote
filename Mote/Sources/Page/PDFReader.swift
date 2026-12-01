@@ -38,6 +38,8 @@ final class PDFReader: ObservableObject {
     weak var view: PDFView?
     /// The tab's page under the reader, which goes back and forward.
     weak var web: PageView?
+    /// How far it's read, 0 to 1, for the tab's reading bar.
+    var progress: ((Double) -> Void)?
 
     enum Sidebar: String { case pages, outline }
     enum Tool: Equatable { case select, draw, sign }
@@ -323,6 +325,9 @@ extension Tab {
             if let document {
                 let reader = PDFReader(document: document, url: url)
                 reader.web = built
+                reader.progress = { [weak self] fraction in
+                    if let self, reading.fraction != fraction { reading.fraction = fraction }
+                }
                 pdf = reader
             } else if pdfAt == url {
                 // Unreadable: WebKit's own viewer shows it instead.
@@ -535,8 +540,27 @@ private struct PDFPages: NSViewRepresentable {
 
     final class Coordinator {
         private var watching: AnyCancellable?
+        private var scrolling: AnyCancellable?
 
         @MainActor func watch(_ view: PDFView, _ reader: PDFReader) {
+            // How far it's read, as a page's reading bar shows it, in whole percents.
+            DispatchQueue.main.async { [weak self, weak reader, weak view] in
+                guard let self, let clip = view?.documentView?.enclosingScrollView?.contentView else { return }
+                clip.postsBoundsChangedNotifications = true
+                var told = -1.0
+                scrolling = NotificationCenter.default.publisher(for: NSView.boundsDidChangeNotification, object: clip).sink { [weak reader] _ in
+                    MainActor.assumeIsolated {
+                        guard let reader, let page = clip.documentView else { return }
+                        let ceiling = page.frame.height - clip.bounds.height
+                        let y = page.isFlipped ? clip.bounds.minY : ceiling - clip.bounds.minY
+                        let fraction = (readingFraction(y: y, of: ceiling) * 100).rounded() / 100
+                        if fraction != told {
+                            told = fraction
+                            reader.progress?(fraction)
+                        }
+                    }
+                }
+            }
             watching = NotificationCenter.default.publisher(for: .PDFViewPageChanged, object: view).sink { [weak reader, weak view] _ in
                 MainActor.assumeIsolated {
                     guard let reader, let page = view?.currentPage else { return }
