@@ -27,11 +27,13 @@ describe('proseScore', () => {
     expect(proseScore(element('<p>Short.</p><p>Also short.</p>'))).toBe(0);
   });
 
-  it('is penalized by links', () => {
+  it('is penalized by how much of its text is links', () => {
     const plain = proseScore(element(paragraph.repeat(4)));
-    const linked = proseScore(element(paragraph.repeat(4) + '<a href="/">Home</a>'.repeat(3)));
+    const linked = proseScore(
+      element(paragraph.repeat(4) + '<a href="/">A related story elsewhere</a>'.repeat(40)),
+    );
     expect(plain).toBeGreaterThan(0);
-    expect(linked).toBeLessThan(plain / 10);
+    expect(linked).toBeLessThan(plain / 4);
   });
 });
 
@@ -43,6 +45,17 @@ describe('findArticle', () => {
   it('picks the element with the most prose over a link rail', () => {
     document.body.innerHTML = `<nav>${'<a href="/">Link</a>'.repeat(30)}</nav>${article}<aside>${paragraph.repeat(3)}${'<a href="/r">Related</a>'.repeat(20)}</aside>`;
     expect(findArticle(document)?.id).toBe('story');
+  });
+
+  it('takes the whole article when each section is its own element, links and all', () => {
+    const linkedParagraph = `<p>${'Lyon lies where the <a href="/wiki/Rh">Rhône</a> meets the <a href="/wiki/S">Saône</a>, south of Paris. '.repeat(3)}</p>`;
+    const sections = Array.from({ length: 5 }, (_, i) => {
+      // The last section is the plainest: it alone would score best by link count.
+      const body = i === 4 ? paragraph.repeat(2) : linkedParagraph.repeat(3);
+      return `<section id="s${i}"><h2>Part ${i}</h2>${body}</section>`;
+    }).join('');
+    document.body.innerHTML = `<nav>${'<a href="/">Link</a>'.repeat(30)}</nav><div class="mw-parser-output" id="whole">${sections}</div>`;
+    expect(findArticle(document)?.id).toBe('whole');
   });
 
   it('finds nothing on a page without prose', () => {

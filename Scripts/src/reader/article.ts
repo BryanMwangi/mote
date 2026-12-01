@@ -22,17 +22,22 @@ const LAZY_SOURCES = [
 const VIDEO_PLAYERS = /youtube|youtu\.be|vimeo|dailymotion|loom\.com|streamable|wistia|ted\.com/i;
 
 /**
- * How much readable prose an element holds: its paragraph text, penalized by its
- * links, since navigation, related-content rails and comments are link-heavy.
+ * How much readable prose an element holds: its paragraph text, less as more of
+ * its words are links. Navigation, related-content rails and comments are
+ * mostly links; prose with links in it (an encyclopedia's) is mostly not, so the
+ * element holding all of an article wins over its least-linked section.
  */
 export function proseScore(element: Element): number {
   const paragraphs = element.querySelectorAll('p');
   if (paragraphs.length < 2) return 0;
   let letters = 0;
-  for (const paragraph of paragraphs) letters += (paragraph.innerText || '').length;
+  for (const paragraph of paragraphs) letters += (paragraph.innerText || paragraph.textContent || '').length;
   if (letters < 400) return 0;
-  const links = element.querySelectorAll('a').length;
-  return letters / (1 + links * 14);
+  const all = (element.textContent || '').length;
+  let linked = 0;
+  for (const link of element.querySelectorAll('a')) linked += (link.textContent || '').length;
+  const prose = 1 - Math.min(linked / Math.max(all, 1), 1);
+  return letters * prose * prose;
 }
 
 /** The element with the most prose, or null when nothing reads like an article. */
