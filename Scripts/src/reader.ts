@@ -1,49 +1,81 @@
-// Reading mode: the page's main article as a page of its own, which Mote
-// shows over the page (Reader.swift). The page itself is left as it is.
+// Reading mode: the page's article, found by Mozilla's Readability (as
+// Firefox's reader view finds it; Apache-2.0, Copyright (c) 2010 Arc90 Inc
+// and Mozilla), as a page of its own, which Mote shows over the page
+// (Reader.swift). The page itself is left as it is.
 
+import { Readability } from '@mozilla/readability';
 import {
-  about,
-  articleTitle,
-  cleanArticle,
-  findArticle,
+  arrangeGalleries,
+  linkedData,
   markHidden,
   minutes,
   OVERLAYS,
+  prepare,
   resolveImages,
+  siteName,
   unmark,
 } from './reader/article';
 import { READER_ID, READER_STYLE } from './reader/style';
 
-/** The article, cleaned, under its headline and site; null when there is none. */
+/** Readability's reading of a copy of the page, as the page shows it. */
+function parse(): ReturnType<Readability<string>['parse']> {
+  const root = document.body;
+  if (!root) return null;
+  resolveImages(root);
+  markHidden(root);
+  const copy = document.cloneNode(true) as Document;
+  unmark(root);
+  prepare(copy);
+  return readOf(copy);
+}
+
+/** Readability's reading of `copy`, without what's over the page (a cookie notice); null for too little to read. */
+function readOf(copy: Document): ReturnType<Readability<string>['parse']> {
+  for (const overlay of copy.querySelectorAll(OVERLAYS)) overlay.remove();
+  const read = new Readability(copy, { charThreshold: 400 }).parse();
+  return read && (read.textContent || '').trim().length >= 300 ? read : null;
+}
+
+/** Letters and digits only, to compare names however they're written. */
+const plain = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+/** A title without the site's name it often ends with ("Lyon - Wikipedia", "flex – MDN"). */
+function headline(title: string, site: string): string {
+  const parts = title.split(/\s+[-|–—·]\s+/);
+  const names = plain(site + location.host);
+  while (parts.length > 1 && names.includes(plain(parts[parts.length - 1] ?? ''))) parts.pop();
+  return parts.join(' – ').trim();
+}
+
+/** The article under its publisher, headline and byline; null when there is none. */
 function reading(): { title: string; container: HTMLElement } | null {
-  const article = findArticle(document);
-  if (!article) return null;
-
-  resolveImages(article);
-  const title = articleTitle(document, article);
-
-  markHidden(article);
+  const read = parse();
+  if (!read?.content) return null;
   const container = document.createElement('div');
   container.id = READER_ID;
-  container.innerHTML = article.innerHTML;
-  unmark(article);
-  cleanArticle(container);
-  // Who published it over the headline; who wrote it, when, and how long it takes under it.
-  const told = about(document);
-  dropOwnHeading(container, title, told.author);
+  container.innerHTML = read.content;
+  arrangeGalleries(container);
+
+  // The page's own data where Readability found none.
+  const data = linkedData(document);
+  const site = read.siteName || data.publisher || siteName(location.host);
+  const title = headline(read.title || document.title, site);
   const source = document.createElement('p');
   source.className = 'mote-from';
-  source.textContent = told.publisher;
+  source.textContent = site;
   const heading = document.createElement('h1');
   heading.textContent = title;
   const byline = document.createElement('p');
   byline.className = 'mote-byline';
-  const date = told.published?.toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
-  byline.textContent = [told.author, date, `${minutes(container.textContent || '')} min read`]
+  const when = read.publishedTime || data.published;
+  const published = when ? new Date(when) : null;
+  const date =
+    published && !Number.isNaN(published.getTime())
+      ? published.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+      : '';
+  // A byline that's a heading ("About the author") isn't a name.
+  const author = [read.byline?.trim(), data.author].find((name) => name && !/^about\b/i.test(name)) ?? '';
+  byline.textContent = [author, date, `${minutes(read.textContent || '')} min read`]
     .filter(Boolean)
     .join(' · ');
   container.prepend(source, heading, byline);
@@ -77,20 +109,15 @@ export function page(): string | null {
 }
 
 /**
- * The article's text, read without changing the page: the same scoring as
- * reading mode finds the article, but it is cleaned on a copy, so the page the
- * person is looking at stays where it is. Falls back to the page's whole text
- * when nothing reads like an article.
+ * The article's text, read without changing the page: Readability reads a
+ * copy. Falls back to the page's whole text when nothing reads like an
+ * article (an app's page).
  */
 export function text(): string {
-  const article = findArticle(document);
   let read = '';
-  if (article) {
-    const copy = article.cloneNode(true) as Element;
-    cleanArticle(copy);
-    read = tidy(copy.textContent ?? '');
+  if (document.body) {
+    read = tidy(readOf(document.cloneNode(true) as Document)?.textContent ?? '');
   }
-  // An app's page reads as little prose: then all of it, without what's over it.
   if (read.length >= 200 || !document.body) return read;
   const page = document.body.cloneNode(true) as HTMLElement;
   for (const overlay of page.querySelectorAll(OVERLAYS)) overlay.remove();
@@ -104,39 +131,4 @@ function tidy(words: string): string {
     .replace(/[ \t]+/g, ' ')
     .replace(/(\n\s*){3,}/g, '\n\n')
     .trim();
-}
-
-/** Letters only, so the same words match however they're typed. */
-const plain = (text: string): string =>
-  text
-    .toLowerCase()
-    .replace(/[\u2018\u2019\u201c\u201d'"]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-/**
- * The article's own heading block, which the reader's heading replaces: the
- * headline, a short kicker just over it, and lines that only name the author
- * (with a date), before the first real paragraph. The subtitle stays.
- */
-function dropOwnHeading(container: Element, title: string, author: string): void {
-  const wanted = plain(title);
-  const heading = [...container.querySelectorAll('h1')].find((h1) => plain(h1.textContent || '') === wanted);
-  if (heading) {
-    const kicker = heading.previousElementSibling;
-    if (kicker && (kicker.textContent || '').trim().length < 60 && !kicker.querySelector('img, picture'))
-      kicker.remove();
-    heading.remove();
-  }
-  if (!author) return;
-  const opening = [...container.querySelectorAll('p')].find((p) => (p.textContent || '').length > 200);
-  const name = plain(author);
-  const lines = [...container.querySelectorAll('p, div, span, address')].filter((element) => {
-    if (opening && !(element.compareDocumentPosition(opening) & Node.DOCUMENT_POSITION_FOLLOWING))
-      return false;
-    const text = plain(element.textContent || '');
-    return text.includes(name) && text.length < name.length + 60 && !element.querySelector('img, picture');
-  });
-  // The outermost of them, so a line and its parts go together.
-  for (const line of lines) if (!lines.some((other) => other !== line && other.contains(line))) line.remove();
 }
