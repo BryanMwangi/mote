@@ -103,12 +103,13 @@ struct BoostEditor: View {
     @ObservedObject private var hider: ElementHider
 
     @State private var tuning = false
+    /// The font under the pointer, named over the grid.
+    @State private var hoveredFont: String?
     @State private var coding = false
     /// The dots mid-drag: the page is recoloured when the drag ends.
     @State private var dots: [String]?
 
     private static let fonts = ["Georgia", "Helvetica Neue", "Avenir Next", "New York", "Charter", "Menlo", "Verdana", "Futura", "Optima"]
-    private static let sizes = [0.9, 1, 1.1, 1.25, 1.5]
     private static let cases: [String?] = [nil, "uppercase", "lowercase", "capitalize"]
 
     init(browser: Browser, site: String) {
@@ -186,12 +187,17 @@ struct BoostEditor: View {
             }
             fonts
             HStack(spacing: 8) {
-                Tile(title: "Size", value: "\(Int((boost.size * 100).rounded()))%", on: boost.size != 1) {
-                    change { $0.size = Self.sizes[((Self.sizes.firstIndex(of: $0.size) ?? 1) + 1) % Self.sizes.count] }
+                SizeTile(size: boost.size) { size in change { $0.size = size } }
+                Menu {
+                    ForEach(Self.cases, id: \.self) { textCase in
+                        Toggle(Self.caseName(textCase), isOn: Binding(get: { boost.textCase == textCase }, set: { _ in change { $0.textCase = textCase } }))
+                    }
+                } label: {
+                    TileFace(title: "Case", value: Self.caseName(boost.textCase), on: boost.textCase != nil)
                 }
-                Tile(title: "Case", value: boost.textCase?.capitalized ?? "None", on: boost.textCase != nil) {
-                    change { $0.textCase = Self.cases[((Self.cases.firstIndex(of: $0.textCase) ?? 0) + 1) % Self.cases.count] }
-                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
             }
             if !isReader {
                 Tile(title: "Snap", value: "\(hider.hiddenElements(on: site).count)", symbol: "hands.and.sparkles", on: browser.pickingElement)
@@ -223,6 +229,12 @@ struct BoostEditor: View {
     /// The font grid: each in its own face, then the site's own.
     private var fonts: some View {
         VStack(spacing: 6) {
+            // The font under the pointer, else the one chosen, by name.
+            Text(hoveredFont ?? boost.font ?? "Font")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Palette.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5), spacing: 4) {
                 ForEach(Self.fonts, id: \.self) { font in
                     Button {
@@ -235,7 +247,7 @@ struct BoostEditor: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(font)
+                    .onHover { hoveredFont = $0 ? font : (hoveredFont == font ? nil : hoveredFont) }
                 }
             }
             Button("Default") { change { $0.font = nil } }
@@ -311,6 +323,70 @@ struct BoostEditor: View {
         var next = boost
         edit(&next)
         browser.setBoost(next, for: site)
+    }
+}
+
+/// How a case reads in the menu and on its tile.
+extension BoostEditor {
+    fileprivate static func caseName(_ textCase: String?) -> String {
+        switch textCase {
+        case "uppercase": "Uppercase"
+        case "lowercase": "Lowercase"
+        case "capitalize": "Capitalized"
+        default: "None"
+        }
+    }
+}
+
+/// A tile's look without its button: a name and its value.
+private struct TileFace: View {
+    let title: String
+    let value: String
+    let on: Bool
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).font(.system(size: 14, weight: .semibold))
+            Spacer(minLength: 4)
+            Text(value).font(.system(size: 13)).foregroundStyle(on ? Palette.ground.opacity(0.8) : Palette.muted)
+        }
+        .foregroundStyle(on ? Palette.ground : Palette.ink)
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: 40)
+        .background(
+            on ? Palette.ink.opacity(0.85) : hovering ? Palette.hover : Color.black.opacity(0.18),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+    }
+}
+
+/// Text size, dragged across: right is bigger, left smaller, in steps of 5%;
+/// a double click puts it back to 100%.
+private struct SizeTile: View {
+    let size: Double
+    let set: (Double) -> Void
+    /// The size when the drag began.
+    @State private var from: Double?
+
+    var body: some View {
+        TileFace(title: "Size", value: "\(Int((size * 100).rounded()))%", on: abs(size - 1) > 0.001)
+            .gesture(
+                DragGesture(minimumDistance: 2)
+                    .onChanged { drag in
+                        let start = from ?? size
+                        from = start
+                        // 4 points a step: across the tile is about 50%.
+                        let next = min(max(((start + drag.translation.width / 80) * 20).rounded() / 20, 0.5), 2)
+                        if abs(next - size) > 0.001 { set(next) }
+                    }
+                    .onEnded { _ in from = nil }
+            )
+            .simultaneousGesture(TapGesture(count: 2).onEnded { set(1) })
+            .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+            .help("Drag across to change the text size; double-click for 100%")
     }
 }
 
