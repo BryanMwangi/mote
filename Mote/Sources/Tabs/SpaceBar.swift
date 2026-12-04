@@ -301,6 +301,7 @@ struct AddressPill: View {
     @ObservedObject var browser: Browser
 
     @State private var hovering = false
+    @State private var copiedAddress = false
     @State private var shake: CGFloat = 0
 
     static let height: CGFloat = 32
@@ -327,10 +328,16 @@ struct AddressPill: View {
                 shown
             }
             if !editing {
-                // Packed close, as in Zen's address bar: the address keeps the room.
                 HStack(spacing: 0) {
                     if browser.active?.isBlank == false {
-                        Door(icon: "link", help: "Copy Address   ⇧⌘C", act: browser.copyAddress)
+                        Door(icon: copiedAddress ? "checkmark" : "link", help: "Copy Address   ⇧⌘C", act: {
+                                browser.copyAddress()
+                                copiedAddress = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                                    copiedAddress = false
+                                }
+                            }
+                        )
                     }
                     if let tab = browser.active { TranslateButton(browser: browser, tab: tab) }
                     if browser.prefs.showsPageActions, #available(macOS 15.4, *) { PageActionButton(extensions: .shared) }

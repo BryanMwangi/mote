@@ -22,6 +22,7 @@ struct Door: View {
         Button(action: act) {
             Image(systemName: icon)
                 .font(.system(size: controlSize == .large ? 14 : 12, weight: .medium))
+                .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(Palette.ink.opacity(on || hovering ? 0.85 : 0.6))
                 .frame(width: side, height: side)
                 .background(Palette.veil.opacity(on ? 1.8 : hovering && enabled ? 1.2 : 0), in: Rounded.row)
